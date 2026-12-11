@@ -1,0 +1,5 @@
+trabajo/
+clips/
+*.leesweg.json
+__pycache__/
+.DS_Store
