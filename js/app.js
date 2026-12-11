@@ -55,7 +55,7 @@ function loadVoices(){if(!canSpeak)return;try{VOICES=speechSynthesis.getVoices()
   if(typeof view!=='undefined'&&view==='home'&&tab==='progress')render()}
 function devVoice(){if(S.devVoice){const v=VOICES.find(x=>x.voiceURI===S.devVoice);if(v)return v}return VOICES[0]||null}
 function loadPack(pi){if(LOADED[pi])return Promise.resolve();if(LOADING[pi])return LOADING[pi];
-  return LOADING[pi]=(PACKS[pi].buf?Promise.resolve(PACKS[pi].buf):fetch('audio/'+PACKS[pi].n).then(r=>{if(!r.ok)throw new Error('audio');return r.arrayBuffer()})).then(buf=>{
+  return LOADING[pi]=(PACKS[pi].buf?Promise.resolve(PACKS[pi].buf):fetch('audio/'+PACKS[pi].n+(PACKS[pi].h?'?v='+PACKS[pi].h:'')).then(r=>{if(!r.ok)throw new Error('audio');return r.arrayBuffer()})).then(buf=>{
     PACKS[pi].k.forEach(([k,o,l])=>{if(!URLS.has(k))URLS.set(k,URL.createObjectURL(new Blob([new Uint8Array(buf,o,l)],{type:'audio/mpeg'})))});LOADED[pi]=true})
     .catch(e=>{delete LOADING[pi];throw e})}
 const packsOf=id=>PACKS.map((p,i)=>p.n&&p.n.startsWith(id+'-')?i:-1).filter(i=>i>=0);
@@ -192,6 +192,16 @@ function markSaved(id){document.querySelectorAll('.tw').forEach(b=>{if(b.dataset
 const app=document.getElementById('app'),sheetEl=document.getElementById('sheet');
 let view='home',tab='read',lvlFilter='all',wFilter='all',query='',openWord=null,R=null,Q=null,RES=null,modal=null;
 
+/* ===== Sin conexión: copia de la app y del audio en el móvil (sw.js) ===== */
+const SW_OK='serviceWorker' in navigator&&window.isSecureContext&&!!window.caches;let SW_FAIL=false;
+function offlineInfo(){const el=document.getElementById('offst');if(!el)return;
+  if(!SW_OK||SW_FAIL){el.textContent='No disponible aquí: funciona al abrir la app desde su web (GitHub Pages).';return}
+  if(!navigator.serviceWorker.controller){el.textContent='Preparando la copia… vuelve a abrir la app en un momento.';return}
+  caches.open('leesweg-v1').then(c=>c.keys()).then(ks=>{const have=new Set(ks.map(r=>new URL(r.url).pathname.split('/').pop()));
+    const need=PACKS.filter(p=>p.n&&!p.buf);const ok=need.filter(p=>have.has(p.n)).length;
+    el.textContent=ok>=need.length?'Lista: la app y el audio de todos los textos están guardados en este móvil.':`Guardando el audio… (${ok} de ${need.length} archivos). Deja la app abierta con conexión.`;
+    if(ok<need.length)setTimeout(offlineInfo,3000)}).catch(()=>{el.textContent='No se ha podido comprobar.'})}
+function startOffline(){if(!SW_OK)return;const fail=()=>{SW_FAIL=true;offlineInfo()};try{navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(reg=>{if(reg.active)reg.active.postMessage('sync')}).catch(fail)}catch(e){fail()}}
 function render(){if(view!=='reader')closeSheet(true);document.body.classList.toggle('on-band',view==='home');
   if(view==='reader')renderReader();else if(view==='review')renderReview();else if(view==='results')renderResults();else renderHome();
   if(modal)app.insertAdjacentHTML('beforeend',modal())}
@@ -203,7 +213,7 @@ function renderHome(){const ds=streakNow(),xp=xpToday(),safe=S.last===today(),du
     <div class="stats"><span class="pill streak ${safe?'on':''}" title="Racha de días">${I.flame}<b>${ds}</b></span><span class="pill xp" title="XP de hoy">${I.bolt}<b>${xp}</b></span></div></div></header>
   <main class="wrap main">${body}</main>
   <nav class="tabs"><div class="wrap tabs-in">${[['read','Leer',I.book,0],['words','Palabras',I.cards,due],['progress','Progreso',I.chart,0]].map(([k,n,ic,d])=>`<button class="tab ${tab===k?'on':''}" data-act="tab" data-v="${k}">${ic}${n}${d?`<span class="dot" aria-label="${d} para repasar">${d}</span>`:''}</button>`).join('')}</div></nav>`;
-  if(tab==='words')fillWords()}
+  if(tab==='words')fillWords();if(tab==='progress')offlineInfo()}
 
 function storyStatus(st){const s=S.stories[st.id];if(s&&s.done)return {c:'done',t:`${I.check} Leído${s.total?` · ${s.score}/${s.total}`:''}`};if(s&&s.opened)return {c:'reading',t:'Leyendo'};return {c:'new',t:'Nuevo'}}
 function tileArt(st){const c=`var(--${LVLS.includes(st.lvl)?st.lvl:'A2'})`;const ch=esc((st.title.match(/[A-Za-zÀ-ÿ]/)||['L'])[0].toUpperCase());
@@ -274,6 +284,7 @@ function progressView(ds){const total=Object.values(S.xpLog).reduce((a,b)=>a+b,0
     ${S.voice==='device'?(VOICES.length?`<div class="setrow"><div><b>Voz del móvil</b><small>Voces en neerlandés que tiene tu dispositivo</small></div><select class="vsel" id="devvoice">${VOICES.map(v=>`<option value="${esc(v.voiceURI)}" ${devVoice()===v?'selected':''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select></div>`
       :`<p class="err">Tu dispositivo no tiene ninguna voz en neerlandés. En Android: Ajustes › Idioma › Salida de texto a voz › Motor de Google › Instalar datos de voz › Neerlandés. En iPhone: Ajustes › Accesibilidad › Contenido leído › Voces › Neerlandés. Mientras tanto, usa la voz «De la app».</p>`):''}
     <div class="setrow"><div><b>Probar la voz</b><small lang="nl">Goedemorgen! Hoe gaat het?</small></div><button class="btn ghost sm" data-act="say" data-v="Goedemorgen! Hoe gaat het?">${I.sound}Escuchar</button></div>
+    <div class="setrow"><div><b>Sin conexión</b><small id="offst">Comprobando…</small></div></div>
     <div class="setrow"><div><b>Textos añadidos</b><small>${CUSTOM.length?`${CUSTOM.length} ${plural(CUSTOM.length,'texto guardado','textos guardados')} en este dispositivo`:'Los que abres desde un archivo .leesweg.json'}</small></div><label class="btn ghost sm" style="cursor:pointer">Añadir<input type="file" data-addtext accept=".json,application/json" hidden></label></div>
     ${CUSTOM.map(s=>`<div class="setrow added"><div><b lang="nl">${esc(s.title)}</b><small>${esc(s.lvl)} · ${s.words} palabras</small></div><button class="btn ghost sm" data-act="askdeltext" data-id="${esc(s.id)}">${I.trash}Quitar</button></div>`).join('')}
     <div class="setrow"><div><b>Copia de seguridad</b><small>Guarda tu progreso en un archivo para pasarlo a otro dispositivo</small></div><div style="display:flex;gap:8px"><button class="btn ghost sm" data-act="export">Descargar</button><label class="btn ghost sm" style="cursor:pointer">Cargar<input type="file" id="imp" accept="application/json,.json" hidden></label></div></div>
@@ -638,3 +649,4 @@ window.addEventListener('scroll',()=>{if(view==='reader')updProg()},{passive:tru
 if(canSpeak){try{loadVoices();speechSynthesis.addEventListener('voiceschanged',loadVoices)}catch(e){}}
 render();
 loadAdded();
+startOffline();

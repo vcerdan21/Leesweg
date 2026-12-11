@@ -14,7 +14,11 @@
       Si ya existe un texto con el mismo id, lo sustituye.
 
   python3 leesweg.py comprobar-app CARPETA_APP
-      Revisa todos los textos que ya están en la app.
+      Revisa todos los textos que ya están en la app (y que el índice de audio cuadre).
+
+  python3 leesweg.py sellar CARPETA_APP
+      Recalcula data/audio.js (la huella de cada paquete de audio). «integrar» ya lo hace solo;
+      úsalo si cambias a mano algún MP3 de audio/.
 
 Necesita: node (para leer los archivos .js de la app), y para el audio:
 pip install piper-tts, ffmpeg y la voz neerlandesa de Piper nl-rdh-medium
@@ -455,14 +459,7 @@ def integrate(pkg, appdir):
         new.append({'n': a['n'], 'k': a['k']})
     common = [x for x in packs if x['n'] == 'comun.mp3']
     packs = [x for x in packs if x['n'] != 'comun.mp3'] + new + common
-    ap = os.path.join(appdir, 'data/audio.js')
-    old = open(ap, encoding='utf-8').read() if os.path.exists(ap) else ''
-    head = old[:old.index('const AUDIO_PACKS=')] if 'const AUDIO_PACKS=' in old else (
-        '/* Archivo generado: no editar a mano.\n   Cada paquete de audio/ junta los MP3 de una historia; '
-        'aquí está dónde empieza y cuánto mide cada uno. */\n'
-        'function audKey(t){return String(t).toLowerCase().replace(/’/g,"\'").replace(/[“”«»"!?¿¡.,;:()…]/g,\' \')'
-        '.replace(/\\s+/g,\' \').trim()}\n')
-    open(ap, 'w', encoding='utf-8').write(head + 'const AUDIO_PACKS=' + json.dumps(packs, ensure_ascii=False, separators=(',', ':')) + ';\n')
+    write_audio_js(appdir, packs)
     print('Actualizado data/audio.js y audio/' + ', audio/'.join(a['n'] for a in pkg['audio']))
     # vuelve a leer todo para asegurarse de que la app carga
     app2 = read_app(appdir)
@@ -475,6 +472,34 @@ def integrate(pkg, appdir):
             print(f'ERROR: el paquete {pk["n"]} no cuadra con su índice.')
     print('OK: la app carga el texto.' if ok else 'ERROR: algo no ha ido bien.')
     return ok
+
+
+AUDKEY_JS = ('function audKey(t){return String(t).toLowerCase().replace(/’/g,"\'").replace(/[“”«»"!?¿¡.,;:()…]/g,\' \')'
+             '.replace(/\\s+/g,\' \').trim()}')
+
+
+def pack_hash(path):
+    return hashlib.md5(open(path, 'rb').read()).hexdigest()[:8]
+
+
+def write_audio_js(appdir, packs):
+    """data/audio.js: dónde está cada audio dentro de los paquetes, con la huella (h) de cada paquete."""
+    out = []
+    for pk in packs:
+        f = os.path.join(appdir, 'audio', pk['n'])
+        e = {'n': pk['n']}
+        if os.path.exists(f):
+            e['h'] = pack_hash(f)
+        e['k'] = pk['k']
+        out.append(e)
+    ap = os.path.join(appdir, 'data/audio.js')
+    old = open(ap, encoding='utf-8').read() if os.path.exists(ap) else ''
+    m = re.search(r'^function audKey\(t\).*$', old, re.M)
+    head = ('/* Archivo generado por tools/leesweg.py: no editar a mano.\n'
+            '   Cada paquete de audio/ junta los MP3 de una historia; aquí está dónde empieza y cuánto mide cada uno.\n'
+            '   h = huella del paquete: si el audio cambia, cambia su dirección y la copia sin conexión se renueva. */\n'
+            + (m.group(0) if m else AUDKEY_JS) + '\n')
+    open(ap, 'w', encoding='utf-8').write(head + 'const AUDIO_PACKS=' + json.dumps(out, ensure_ascii=False, separators=(',', ':')) + ';\n')
 
 
 def check_app(appdir):
@@ -499,6 +524,17 @@ def check_app(appdir):
     for pk in app['AUDIO_PACKS']:
         for k, _, _ in pk['k']:
             keys[k] = 1
+        f = os.path.join(appdir, 'audio', pk['n'])
+        if not os.path.exists(f):
+            print(f'ERROR: falta audio/{pk["n"]}'); bad += 1
+        else:
+            size = os.path.getsize(f)
+            if any(o + l > size for _, o, l in pk['k']):
+                print(f'ERROR: audio/{pk["n"]} no cuadra con su índice'); bad += 1
+            if pk.get('h') and pk['h'] != pack_hash(f):
+                print(f'ERROR: audio/{pk["n"]} ha cambiado y su huella no: ejecuta «sellar»'); bad += 1
+            if not pk.get('h'):
+                print(f'AVISO: audio/{pk["n"]} sin huella: ejecuta «sellar» (si no, la copia sin conexión no se renueva).')
     print(f'{len(app["STORIES"])} textos, {len(D)} palabras en el diccionario general, {len(keys)} audios.')
     return bad == 0
 
@@ -511,6 +547,7 @@ def main():
     c.add_argument('--salida')
     c = sub.add_parser('integrar'); c.add_argument('paquete'); c.add_argument('app')
     c = sub.add_parser('comprobar-app'); c.add_argument('app')
+    c = sub.add_parser('sellar'); c.add_argument('app')
     a = ap.parse_args()
     if a.cmd == 'comprobar':
         st, _ = load_story(a.historia)
@@ -530,6 +567,10 @@ def main():
             sys.exit('Eso no es un paquete .leesweg.json (falta el audio). Créalo antes con «crear».')
         sys.exit(0 if integrate(pkg, a.app) else 1)
     if a.cmd == 'comprobar-app':
+        sys.exit(0 if check_app(a.app) else 1)
+    if a.cmd == 'sellar':
+        write_audio_js(a.app, read_app(a.app)['AUDIO_PACKS'])
+        print('Actualizado data/audio.js')
         sys.exit(0 if check_app(a.app) else 1)
 
 
