@@ -3,6 +3,7 @@
 App web para aprender neerlandés leyendo: textos e historias graduados por nivel (MCER), con traducción
 al español y al inglés de cada frase, de cada palabra en su contexto y de lo que selecciones con el dedo.
 Funciona sin servidor y sin claves de API: todo el contenido (textos, traducciones y audio) va dentro del repo.
+**Funciona sin conexión** y se puede **instalar en el móvil** (menú del navegador › Añadir a pantalla de inicio).
 
 **App:** https://vcerdan21.github.io/leesweg/
 
@@ -15,17 +16,21 @@ Funciona sin servidor y sin claves de API: todo el contenido (textos, traduccion
 - **Audio grabado** con una voz neerlandesa (Piper, voz `nl-rdh-medium`, datos con licencia CC0), igual en todos
   los dispositivos. En Ajustes se puede cambiar a la voz del móvil.
 - **Añadir un texto:** se pueden abrir textos nuevos desde un archivo `.leesweg.json` (quedan en ese dispositivo).
+- **Sin conexión:** la primera vez que se abre con internet guarda en el móvil una copia de la app y de todo el audio.
+  Con conexión carga siempre la última versión. En Progreso › Ajustes se ve si la copia está lista.
 - El progreso se guarda solo en tu navegador (no se sube a ningún sitio). En Ajustes hay copia de seguridad.
 
 ## Estructura
 
 ```
 index.html            interfaz y estilos
+sw.js                 copia sin conexión (app, textos y audio)
+manifest.webmanifest  datos para instalar la app; iconos en icons/
 js/app.js             lógica de la app
 data/historias.js     textos: frases con traducción ES/EN, bloques, palabras clave, preguntas
                       y (en los textos nuevos) un diccionario propio del texto
 data/diccionario.js   diccionario general (palabra|español|inglés|forma base|español base|inglés base)
-data/audio.js         índice de audio (se genera: no editar a mano)
+data/audio.js         índice de audio con la huella de cada paquete (se genera: no editar a mano)
 audio/                MP3 de cada texto: <id>-w.mp3 (palabras) y <id>-f.mp3 (frases y bloques)
 tools/leesweg.py      comprobar textos, grabar su audio, crear archivos .leesweg.json e integrarlos
 ```
