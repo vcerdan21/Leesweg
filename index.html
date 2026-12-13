@@ -222,8 +222,19 @@ mark{background:var(--accent-soft);color:inherit;border-radius:3px;padding:0 2px
 .hintcard .hi{width:34px;height:34px;border-radius:10px;background:var(--surface);color:var(--accent-ink);display:grid;place-items:center;flex:none}
 .hintcard .link{margin-top:4px}
 .badge-key{align-self:flex-start;font-size:.8rem;font-weight:700;color:var(--accent-ink);background:var(--accent-soft);border-radius:999px;padding:3px 10px;margin-top:-4px}
-.sh-frag{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.sh-frag b{font-family:var(--f-read);font-weight:600;font-size:1.35rem;line-height:1.35}
+.sh-pair{position:relative;display:flex;flex-direction:column;gap:8px;padding-right:34px}
+.sh-x{position:absolute;top:-6px;right:-10px}
+.sh-nl{font-family:var(--f-read);font-weight:600;font-size:1.3rem;line-height:1.4}
+.sh-tr{white-space:pre-line;font-size:1.15rem;line-height:1.45;color:var(--ink);border-left:3px solid var(--accent);padding-left:10px}
+.sh-tr.none{font-size:.95rem;color:var(--muted);border-left-color:var(--line)}
+.sh-acts .btn svg{flex:none}.sh-acts .btn[aria-expanded="true"] svg:last-child{transform:rotate(180deg)}
+.sh-help{display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line);padding-top:12px}
+.sh-help .full{display:flex;flex-direction:column;gap:3px}
+.sh-help .nlq{font-family:var(--f-read);font-size:1.05rem;line-height:1.6}
+.sh-help .trq{color:var(--muted)}
+.sh-help .parts{gap:0}
+.sh-help .prow{flex-direction:row;align-items:baseline;gap:10px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:7px 2px}
+.sh-help .prow b{flex:0 1 45%;font-size:1rem}.sh-help .prow span{flex:1;font-size:.95rem}
 .parts{display:flex;flex-direction:column;gap:6px}
 .prow{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:1px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 12px;width:100%}
 .prow b{font-family:var(--f-read);font-weight:600;font-size:1.02rem}

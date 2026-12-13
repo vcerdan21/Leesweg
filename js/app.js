@@ -355,43 +355,51 @@ document.addEventListener('click',e=>{if(Date.now()<suppressUntil&&!(e.target.cl
 const cleanFrag=t=>String(t).replace(/^[^A-Za-zÀ-ÖØ-öø-ÿ’']+|[^A-Za-zÀ-ÖØ-öø-ÿ]+$/g,'').replace(/\s+/g,' ').trim();
 const loose=t=>strip(nrm(t)).replace(/[^a-z0-9' ]/g,'').replace(/\s+/g,' ').trim();
 const sentOf=(st,id)=>id==='t'?{id:'t',nl:st.title,es:st.es||'',en:st.en||'',note:''}:getSent(st,id);
-function openRange(c,a,b){const ws=wordsIn(c).slice(a,b+1);const rg=document.createRange();rg.setStartBefore(ws[0]);rg.setEndAfter(ws[ws.length-1]);
+function openRange(c,a,b,fixed){const ws=wordsIn(c).slice(a,b+1);const rg=document.createRange();rg.setStartBefore(ws[0]);rg.setEndAfter(ws[ws.length-1]);
   const text=rg.toString().replace(/\s+/g,' ').trim();
   const sel={kind:'range',cid:c.id,i0:a,i1:b,text,clean:cleanFrag(text),sids:[...new Set(ws.map(w=>w.dataset.s))],words:ws.map(w=>({k:w.dataset.k,f:w.textContent,s:w.dataset.s,ti:+w.dataset.ti,tn:+w.dataset.tn||1})),tr:{mode:'parts',parts:[]}};
   document.querySelectorAll('.tw.on').forEach(x=>x.classList.remove('on'));
-  R.sel=sel;R.showSent=false;paintRange(c,a,b);resolveRange(sel);renderSheet();
+  resolveRange(sel);
+  if(!fixed&&sel.tr.need){const all=wordsIn(c);let na=a,nb=b;   // la selección corta un bloque: se amplía al bloque entero
+    all.forEach((w,i)=>{const t0=+w.dataset.ti,t1=t0+(+w.dataset.tn||1)-1;if(sel.tr.need.some(n=>n.s===w.dataset.s&&t1>=n.a&&t0<=n.b)){na=Math.min(na,i);nb=Math.max(nb,i)}});
+    if(na!==a||nb!==b)return openRange(c,na,nb,true)}
+  R.sel=sel;R.showSent=sel.tr.mode!=='exact';paintRange(c,a,b);renderSheet();
   requestAnimationFrame(()=>{const h=sheetEl.firstElementChild?sheetEl.firstElementChild.offsetHeight:0,r=ws[ws.length-1].getBoundingClientRect();
     if(r.bottom>innerHeight-h-12)window.scrollBy({top:r.bottom-(innerHeight-h)+40,behavior:'smooth'})})}
 function chunksOf(st,sid){st.chs=st.chs||{};if(sid in st.chs)return st.chs[sid];
   const idx=st.sents.findIndex(x=>x.id===sid);const line=st.ch&&idx>=0?st.ch[idx]:null;if(!line)return st.chs[sid]=null;
   let t=0;return st.chs[sid]=line.split(' | ').map(c=>{const [nl,es,en]=c.split('=');const n=(nl.match(WRE)||[]).length;const o={sid,a:t,b:t+n-1,nl:nl.trim(),es:(es||'').trim(),en:(en||'').trim()};t+=n;return o})}
 function resolveRange(sel){const st=R.st;
-  const g=gloss(st,keyOf(sel.clean));if(g){sel.tr={mode:'exact',es:g.es,en:g.en};return}
+  const g=gloss(st,keyOf(sel.clean));if(g){sel.tr={mode:'exact',es:g.es,en:g.en,parts:null};return}
   const groups=[];sel.words.forEach(w=>{let gr=groups.find(x=>x.s===w.s);const a=w.ti,b=w.ti+w.tn-1;if(!gr)groups.push({s:w.s,a,b});else{gr.a=Math.min(gr.a,a);gr.b=Math.max(gr.b,b)}});
   const count=id=>{const x=sentOf(st,id);return x?(x.nl.match(WRE)||[]).length:0};
-  if(groups.every(gr=>gr.a===0&&gr.b===count(gr.s)-1)){const ss=groups.map(gr=>sentOf(st,gr.s));sel.tr={mode:'exact',es:ss.map(x=>x.es).join(' '),en:ss.map(x=>x.en).join(' ')};return}
-  const parts=[];let exact=groups.length===1;
-  groups.forEach(gr=>{const cs=chunksOf(st,gr.s);if(!cs){exact=false;return}const touched=cs.filter(c=>c.b>=gr.a&&c.a<=gr.b);parts.push(...touched);
-    if(!touched.length||touched[0].a!==gr.a||touched[touched.length-1].b!==gr.b)exact=false});
-  if(exact&&parts.length){sel.tr={mode:'exact',es:parts.map(c=>c.es).join(' '),en:parts.map(c=>c.en).join(' '),parts:parts.length>1?parts:null};return}
-  sel.tr={mode:'parts',parts};if(!parts.length)R.showSent=true}
+  const segs=[],parts=[];let exact=true,need=null;
+  groups.forEach(gr=>{const x=sentOf(st,gr.s),cs=chunksOf(st,gr.s);gr.whole=gr.a===0&&gr.b===count(gr.s)-1;
+    if(gr.whole){segs.push({es:x.es,en:x.en});if(cs&&cs.length>1)parts.push(...cs);return}
+    const t=cs?cs.filter(c=>c.b>=gr.a&&c.a<=gr.b):[];if(!t.length){exact=false;return}
+    parts.push(...t);
+    if(t[0].a!==gr.a||t[t.length-1].b!==gr.b){exact=false;(need=need||[]).push({s:gr.s,a:t[0].a,b:t[t.length-1].b})}
+    segs.push({es:t.map(c=>c.es).join(' '),en:t.map(c=>c.en).join(' ')})});
+  sel.partial=groups.some(gr=>!gr.whole);
+  sel.tr=exact?{mode:'exact',es:segs.map(x=>x.es).join('\n'),en:segs.map(x=>x.en).join('\n'),parts:parts.length>1?parts:null}:{mode:'parts',parts,need}}
 function renderRangeSheet(){const st=R.st,sel=R.sel,lang=L(),tr=sel.tr;const sents=sel.sids.map(id=>sentOf(st,id)).filter(Boolean);
-  const id=keyOf(sel.clean).toLowerCase(),saved=!!S.words[id],exact=tr.mode==='exact';
-  const wbw=sel.words.slice(0,14).map(w=>{const g=gloss(st,w.k);const m=g?String(g[lang]||g.es).split(';')[0].trim():'—';return `<span><b lang="nl">${esc(w.f)}</b> ${esc(m)}</span>`}).join('')+(sel.words.length>14?'<span>…</span>':'');
+  const id=keyOf(sel.clean).toLowerCase(),saved=!!S.words[id],exact=tr.mode==='exact',help=R.showSent;
+  const wbw=sel.words.slice(0,16).map(w=>{const g=gloss(st,w.k);const m=g?String(g[lang]||g.es).split(';')[0].trim():'—';return `<span><b lang="nl">${esc(w.f)}</b> ${esc(m)}</span>`}).join('')+(sel.words.length>16?'<span>…</span>':'');
   const prow=c=>`<button class="prow" data-act="pickchunk" data-s="${esc(c.sid)}" data-a="${c.a}" data-b="${c.b}"><b lang="nl">${esc(c.nl)}</b><span lang="${lang}">${esc(c[lang]||c.es)}</span></button>`;
-  let trHTML='';
-  if(exact)trHTML=`<div class="sh-mean" lang="${lang}"><span>${esc(tr[lang]||tr.es)}</span></div>${tr.parts?`<div class="parts"><span class="note">Por partes</span>${tr.parts.map(prow).join('')}</div>`:''}`;
-  else if(tr.parts.length)trHTML=`<div class="parts"><span class="note">Tu selección corta algún bloque de la frase. Esto significa cada bloque que toca (tócalo para seleccionarlo entero):</span>${tr.parts.map(prow).join('')}</div>`;
+  const notes=sents.map(x=>x.note).filter(Boolean);
   sheetEl.hidden=false;
-  sheetEl.innerHTML=`<div class="wrap" style="padding:0"><div class="sheet-in" role="dialog" aria-label="Traducción del fragmento">
+  sheetEl.innerHTML=`<div class="wrap" style="padding:0"><div class="sheet-in" role="dialog" aria-label="Traducción de la selección">
     <div class="grab"></div>
-    <div class="sh-head"><div class="sh-frag"><span class="note">Fragmento seleccionado</span><b lang="nl">${esc(sel.clean)}</b></div>
-      <button class="icon-btn" data-act="shclose" aria-label="Cerrar">${I.x}</button></div>
-    ${trHTML}
-    <div class="wbw-wrap"><span class="note">Palabra por palabra</span><div class="wbw">${wbw}</div></div>
+    <div class="sh-pair"><button class="icon-btn sh-x" data-act="shclose" aria-label="Cerrar">${I.x}</button>
+      <p class="sh-nl" lang="nl">${esc(sel.clean)}</p>
+      ${exact?`<p class="sh-tr" lang="${lang}">${esc(tr[lang]||tr.es)}</p>`:`<p class="sh-tr none">No tengo la traducción exacta de este trozo: mira la frase completa y las palabras aquí abajo.</p>`}</div>
     <div class="sh-acts"><button class="btn ${saved?'saved':'primary'}" data-act="save" aria-pressed="${saved}" ${!exact&&!saved?'disabled':''}>${saved?I.check+'Guardada':I.plus+'Guardar'}</button>
-      <button class="btn ghost" data-act="shsent" aria-expanded="${R.showSent}">${I.lang}${R.showSent?'Ocultar frase':(sents.length>1?'Ver frases':'Ver frase')}</button></div>
-    ${R.showSent?`<div class="sh-sent">${sents.map(x=>`<div class="sh-sent-row"><div><p class="nlq" lang="nl">${sents.length===1?markForm(x.nl,sel.clean):esc(x.nl)}</p><p class="trq" lang="${lang}">${esc(x[lang]||x.es)}</p></div></div>${x.note?`<p class="tip">${esc(x.note)}</p>`:''}`).join('')}</div>`:''}
+      <button class="btn ghost" data-act="shsent" aria-expanded="${help}">${help?'Ocultar ayuda':'Palabra por palabra'}${I.down}</button></div>
+    ${help?`<div class="sh-help">
+      ${tr.parts&&tr.parts.length>1?`<div class="parts"><span class="note">Por partes</span>${tr.parts.map(prow).join('')}</div>`:''}
+      <div class="wbw-wrap"><span class="note">Palabra por palabra</span><div class="wbw">${wbw}</div></div>
+      ${sel.partial||!exact?sents.map(x=>`<div class="full"><span class="note">Frase completa</span><p class="nlq" lang="nl">${sents.length===1?markForm(x.nl,sel.clean):esc(x.nl)}</p><p class="trq" lang="${lang}">${esc(x[lang]||x.es)}</p></div>`).join(''):''}
+      ${notes.map(n=>`<p class="tip">${esc(n)}</p>`).join('')}</div>`:''}
   </div></div>`;
   const main=document.getElementById('reader');if(main)main.style.paddingBottom=(sheetEl.firstElementChild.offsetHeight+30)+'px'}
 function pickChunk(sid,a,b){const ws=[...document.querySelectorAll('.tw')].filter(w=>w.dataset.s===sid&&+w.dataset.ti>=a&&+w.dataset.ti<=b);if(!ws.length)return;
