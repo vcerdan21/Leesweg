@@ -1,44 +1,30 @@
 #!/usr/bin/env python3
-"""Herramienta de textos de Leesweg.
+"""Herramienta de textos de Leesweg (la app no tiene sonido: solo texto).
 
   python3 leesweg.py comprobar historia.json [--app CARPETA]
       Revisa que el texto esté completo y bien formado. Con --app (la carpeta de la app)
       también dice qué palabras son nuevas respecto a los textos que ya tiene la app.
 
-  python3 leesweg.py crear historia.json [--app CARPETA] [--voz MODELO.onnx] [--salida CARPETA]
-      Comprueba, graba el audio que falte con Piper y crea <id>.leesweg.json:
-      el archivo que se abre en la app con «Añadir texto».
+  python3 leesweg.py crear historia.json [--app CARPETA] [--salida CARPETA]
+      Comprueba el texto y crea <id>.leesweg.json: el archivo que se abre en la app con «Añadir un texto».
 
-  python3 leesweg.py integrar paquete.leesweg.json CARPETA_APP
-      Mete el texto de forma fija en la app (data/historias.js, data/audio.js y audio/).
-      Si ya existe un texto con el mismo id, lo sustituye.
+  python3 leesweg.py integrar texto.leesweg.json CARPETA_APP
+      Mete el texto de forma fija en la app (data/historias.js).
+      Si ya existe un texto con el mismo id, lo sustituye. Acepta también archivos antiguos con audio (lo ignora).
 
   python3 leesweg.py comprobar-app CARPETA_APP
-      Revisa todos los textos que ya están en la app (y que el índice de audio cuadre).
+      Revisa todos los textos que ya están en la app.
 
-  python3 leesweg.py sellar CARPETA_APP
-      Recalcula data/audio.js (la huella de cada paquete de audio). «integrar» ya lo hace solo;
-      úsalo si cambias a mano algún MP3 de audio/.
-
-Necesita: node (para leer los archivos .js de la app), y para el audio:
-pip install piper-tts, ffmpeg y la voz neerlandesa de Piper nl-rdh-medium
-(https://github.com/rhasspy/piper/releases/download/v0.0.2/voice-nl-rdh-medium.tar.gz).
+Necesita: node (para leer los archivos .js de la app).
 """
-import argparse, base64, datetime, hashlib, json, os, re, shutil, subprocess, sys, tempfile, wave
+import argparse, datetime, json, os, re, subprocess, sys
 
 LVLS = ['A1', 'A2', 'B1', 'B2']          # niveles que la app sabe mostrar
 WRE = re.compile(r"[’']s(?=\s)|[A-Za-zÀ-ÖØ-öø-ÿ]+(?:[’'][A-Za-zÀ-ÖØ-öø-ÿ]+)*")   # igual que en js/app.js
-PUNCT = re.compile(r'[“”«»"!?¿¡.,;:()…]')
-VOZ_DEF = os.environ.get('LEESWEG_VOZ', os.path.expanduser('~/voices/nl-rdh-medium.onnx'))
 
 
 def key_of(t):
     return str(t).lower().replace('’', "'")
-
-
-def aud_key(t):  # igual que audKey() en data/audio.js
-    t = PUNCT.sub(' ', str(t).lower().replace('’', "'"))
-    return re.sub(r'\s+', ' ', t).strip()
 
 
 def toks(t):
@@ -80,7 +66,6 @@ const fs=require('fs'),path=require('path');const dir=process.argv[1];const out=
 const rd=f=>{const p=path.join(dir,f);return fs.existsSync(p)?fs.readFileSync(p,'utf8'):''};
 eval(rd('data/historias.js')+';out.STORIES=typeof STORIES!=="undefined"?STORIES:[];');
 eval(rd('data/diccionario.js')+';out.DICT_SRC=typeof DICT_SRC!=="undefined"?DICT_SRC:"";');
-eval(rd('data/audio.js')+';out.AUDIO_PACKS=typeof AUDIO_PACKS!=="undefined"?AUDIO_PACKS:[];');
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -261,114 +246,9 @@ def report(E, W, I):
     return not E
 
 
-# ---------- audio ----------
-def audio_jobs(st):
-    """Qué hay que grabar, en el mismo orden y con las mismas claves que usa la app."""
-    jobs, w, f = {}, [], []
-    def job(cat, text):
-        k = aud_key(text)
-        if not k:
-            return None
-        if k not in jobs:
-            jobs[k] = {'key': k, 'cat': cat, 'text': re.sub(r'[“”«»"]', '', str(text)).strip()}
-        return k
-    def add(lst, k):
-        if k and k not in lst:
-            lst.append(k)
-    for t in texts(st):
-        add(f, job('s', t))
-    for line in st['ch']:
-        for c in line.split(' | '):
-            add(f, job('f', c.split('=')[0]))
-    D = st['dict']
-    seen = []
-    for t in texts(st):
-        for x in toks(t):
-            k = key_of(x)
-            if k not in seen:
-                seen.append(k)
-    seen += sorted(multi_keys_in_text({k for k in D if ' ' in k}, st))
-    for k in seen:
-        g = dict_entry(st, k)
-        if not g:
-            continue
-        add(w, job('w', re.sub(r"^'s", '’s', k)))
-        if g['l']:
-            add(w, job('w', g['l']))
-        if g['pl']:
-            add(w, job('w', g['pl']))
-    for k in st['keys']:
-        add(w, job('w', k[0]))
-    return jobs, w, f
-
-
-def record(st, workdir, voz, appdir=None):
-    jobs, wkeys, fkeys = audio_jobs(st)
-    clips = os.path.join(workdir, 'clips')
-    os.makedirs(clips, exist_ok=True)
-    fname = lambda j: os.path.join(clips, hashlib.md5(j['key'].encode()).hexdigest()[:10] + '-' + j['cat'] + '.mp3')
-    reused = 0
-    if appdir:   # lo que ya está grabado en la app se reutiliza tal cual: suena igual en todos los textos
-        app = read_app(appdir)
-        for pk in app['AUDIO_PACKS']:
-            path = os.path.join(appdir, 'audio', pk['n'])
-            if not os.path.exists(path):
-                continue
-            data = None
-            for k, o, l in pk['k']:
-                if k in jobs and not jobs[k].get('reused') and jobs[k]['cat'] in ('w', 'f', 's'):
-                    data = data or open(path, 'rb').read()
-                    open(fname(jobs[k]), 'wb').write(data[o:o + l])
-                    jobs[k]['reused'] = True
-                    reused += 1
-    todo = [j for j in jobs.values() if not os.path.exists(fname(j))]
-    print(f'Audio: {len(jobs)} clips ({reused} reutilizados de la app), {len(todo)} por grabar.')
-    if todo:
-        if not os.path.exists(voz):
-            sys.exit(f'No encuentro la voz {voz}. Descárgala y descomprímela (ver la ayuda del script) o usa --voz.')
-        import warnings
-        warnings.filterwarnings('ignore')
-        from piper import PiperVoice, SynthesisConfig
-        v = PiperVoice.load(voz)
-        trim = ('silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.04,'
-                'areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.08,areverse')
-        tmp = tempfile.mkdtemp()
-        for n, j in enumerate(todo, 1):
-            word = j['cat'] == 'w'
-            text = j['text'] + '.' if word else j['text']
-            short = word and len(j['key'].replace(' ', '')) <= 4
-            takes = 3 if short else 1    # las palabras cortas a veces salen cortadas: se graban 3 tomas y se queda la más larga
-            best = None
-            for t in range(takes):
-                wav = os.path.join(tmp, f'{n}-{t}.wav')
-                cfg = SynthesisConfig(length_scale=(1.25 if short else 1.12) if word else 1.05,
-                                      noise_scale=0.667 if t == 0 else 0.5 + 0.12 * t)
-                with wave.open(wav, 'wb') as wf:
-                    v.synthesize_wav(text, wf, syn_config=cfg)
-                mp3 = wav[:-4] + '.mp3'
-                subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', wav, '-af', trim, '-ac', '1',
-                                '-ar', '22050', '-b:a', '40k', mp3], check=True)
-                if best is None or os.path.getsize(mp3) > os.path.getsize(best):
-                    best = mp3
-            shutil.move(best, fname(j))
-            if n % 25 == 0 or n == len(todo):
-                print(f'  {n}/{len(todo)}')
-        shutil.rmtree(tmp, ignore_errors=True)
-    packs = []
-    for suffix, keys in (('w', wkeys), ('f', fkeys)):
-        data, idx = bytearray(), []
-        for k in keys:
-            b = open(fname(jobs[k]), 'rb').read()
-            idx.append([k, len(data), len(b)])
-            data += b
-        packs.append({'n': f'{st["id"]}-{suffix}.mp3', 'k': idx, 'data': bytes(data)})
-    return packs
-
-
-def build_package(st, packs, out):
-    pkg = {'app': 'leesweg', 'tipo': 'texto', 'v': 1, 'creado': datetime.date.today().isoformat(),
-           'historia': st,
-           'audio': [{'n': p['n'], 'k': p['k'], 'b64': base64.b64encode(p['data']).decode()} for p in packs]}
+# ---------- archivo .leesweg.json ----------
+def build_package(st, out):
+    pkg = {'app': 'leesweg', 'tipo': 'texto', 'v': 2, 'creado': datetime.date.today().isoformat(), 'historia': st}
     with open(out, 'w', encoding='utf-8') as fh:
         json.dump(pkg, fh, ensure_ascii=False, separators=(',', ':'))
     return out
@@ -450,56 +330,11 @@ def integrate(pkg, appdir):
         src = before + (',\n\n' if before.endswith('}') else '\n') + block + src[end:]
         print(f'Añadido «{st["id"]}» a data/historias.js')
     open(p, 'w', encoding='utf-8').write(src)
-    # audio
-    os.makedirs(os.path.join(appdir, 'audio'), exist_ok=True)
-    packs = [x for x in app['AUDIO_PACKS'] if not x['n'].startswith(st['id'] + '-')]
-    new = []
-    for a in pkg['audio']:
-        open(os.path.join(appdir, 'audio', a['n']), 'wb').write(base64.b64decode(a['b64']))
-        new.append({'n': a['n'], 'k': a['k']})
-    common = [x for x in packs if x['n'] == 'comun.mp3']
-    packs = [x for x in packs if x['n'] != 'comun.mp3'] + new + common
-    write_audio_js(appdir, packs)
-    print('Actualizado data/audio.js y audio/' + ', audio/'.join(a['n'] for a in pkg['audio']))
     # vuelve a leer todo para asegurarse de que la app carga
     app2 = read_app(appdir)
     ok = any(s['id'] == st['id'] for s in app2['STORIES'])
-    for pk in app2['AUDIO_PACKS']:
-        f = os.path.join(appdir, 'audio', pk['n'])
-        size = os.path.getsize(f) if os.path.exists(f) else -1
-        if size < 0 or any(o + l > size for _, o, l in pk['k']):
-            ok = False
-            print(f'ERROR: el paquete {pk["n"]} no cuadra con su índice.')
     print('OK: la app carga el texto.' if ok else 'ERROR: algo no ha ido bien.')
     return ok
-
-
-AUDKEY_JS = ('function audKey(t){return String(t).toLowerCase().replace(/’/g,"\'").replace(/[“”«»"!?¿¡.,;:()…]/g,\' \')'
-             '.replace(/\\s+/g,\' \').trim()}')
-
-
-def pack_hash(path):
-    return hashlib.md5(open(path, 'rb').read()).hexdigest()[:8]
-
-
-def write_audio_js(appdir, packs):
-    """data/audio.js: dónde está cada audio dentro de los paquetes, con la huella (h) de cada paquete."""
-    out = []
-    for pk in packs:
-        f = os.path.join(appdir, 'audio', pk['n'])
-        e = {'n': pk['n']}
-        if os.path.exists(f):
-            e['h'] = pack_hash(f)
-        e['k'] = pk['k']
-        out.append(e)
-    ap = os.path.join(appdir, 'data/audio.js')
-    old = open(ap, encoding='utf-8').read() if os.path.exists(ap) else ''
-    m = re.search(r'^function audKey\(t\).*$', old, re.M)
-    head = ('/* Archivo generado por tools/leesweg.py: no editar a mano.\n'
-            '   Cada paquete de audio/ junta los MP3 de una historia; aquí está dónde empieza y cuánto mide cada uno.\n'
-            '   h = huella del paquete: si el audio cambia, cambia su dirección y la copia sin conexión se renueva. */\n'
-            + (m.group(0) if m else AUDKEY_JS) + '\n')
-    open(ap, 'w', encoding='utf-8').write(head + 'const AUDIO_PACKS=' + json.dumps(out, ensure_ascii=False, separators=(',', ':')) + ';\n')
 
 
 def check_app(appdir):
@@ -520,22 +355,7 @@ def check_app(appdir):
         for x in W:
             print('  AVISO:', x)
         bad += len(E)
-    keys = {}
-    for pk in app['AUDIO_PACKS']:
-        for k, _, _ in pk['k']:
-            keys[k] = 1
-        f = os.path.join(appdir, 'audio', pk['n'])
-        if not os.path.exists(f):
-            print(f'ERROR: falta audio/{pk["n"]}'); bad += 1
-        else:
-            size = os.path.getsize(f)
-            if any(o + l > size for _, o, l in pk['k']):
-                print(f'ERROR: audio/{pk["n"]} no cuadra con su índice'); bad += 1
-            if pk.get('h') and pk['h'] != pack_hash(f):
-                print(f'ERROR: audio/{pk["n"]} ha cambiado y su huella no: ejecuta «sellar»'); bad += 1
-            if not pk.get('h'):
-                print(f'AVISO: audio/{pk["n"]} sin huella: ejecuta «sellar» (si no, la copia sin conexión no se renueva).')
-    print(f'{len(app["STORIES"])} textos, {len(D)} palabras en el diccionario general, {len(keys)} audios.')
+    print(f'{len(app["STORIES"])} textos, {len(D)} palabras en el diccionario general.')
     return bad == 0
 
 
@@ -543,11 +363,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('comprobar'); c.add_argument('historia'); c.add_argument('--app')
-    c = sub.add_parser('crear'); c.add_argument('historia'); c.add_argument('--app'); c.add_argument('--voz', default=VOZ_DEF)
+    c = sub.add_parser('crear'); c.add_argument('historia'); c.add_argument('--app')
     c.add_argument('--salida')
     c = sub.add_parser('integrar'); c.add_argument('paquete'); c.add_argument('app')
     c = sub.add_parser('comprobar-app'); c.add_argument('app')
-    c = sub.add_parser('sellar'); c.add_argument('app')
     a = ap.parse_args()
     if a.cmd == 'comprobar':
         st, _ = load_story(a.historia)
@@ -557,22 +376,15 @@ def main():
         if not report(*check(st, read_app(a.app) if a.app else None)):
             sys.exit('No se crea el archivo: corrige antes los errores.')
         work = os.path.dirname(os.path.abspath(a.historia))
-        packs = record(st, work, a.voz, a.app)
         out = os.path.join(a.salida or work, st['id'] + '.leesweg.json')
-        build_package(st, packs, out)
-        print(f'Creado {out} ({os.path.getsize(out) / 1e6:.2f} MB)')
+        build_package(st, out)
+        print(f'Creado {out} ({os.path.getsize(out) / 1e3:.0f} KB)')
     if a.cmd == 'integrar':
-        _, pkg = load_story(a.paquete)
-        if not pkg:
-            sys.exit('Eso no es un paquete .leesweg.json (falta el audio). Créalo antes con «crear».')
+        st, pkg = load_story(a.paquete)
+        pkg = {'historia': st}
         sys.exit(0 if integrate(pkg, a.app) else 1)
     if a.cmd == 'comprobar-app':
         sys.exit(0 if check_app(a.app) else 1)
-    if a.cmd == 'sellar':
-        write_audio_js(a.app, read_app(a.app)['AUDIO_PACKS'])
-        print('Actualizado data/audio.js')
-        sys.exit(0 if check_app(a.app) else 1)
-
 
 if __name__ == '__main__':
     main()

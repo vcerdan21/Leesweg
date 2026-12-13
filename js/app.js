@@ -26,9 +26,9 @@ const getSent=(st,sid)=>st.sents.find(x=>x.id===sid)||st.q.find(x=>x.id===sid)||
 
 /* ===== Estado ===== */
 const KEY='leesweg-v1';
-function fresh(){return {ts:0,lang:'es',words:{},stories:{},xpLog:{},streak:0,best:0,last:null,goal:20,cur:null,voice:'app',devVoice:'',tapSay:true,auto:true,size:'m',bi:false,tipSel:false,answered:0,correct:0,readWords:0}}
+function fresh(){return {ts:0,lang:'es',words:{},gone:{},stories:{},xpLog:{},streak:0,best:0,last:null,goal:20,cur:null,size:'m',bi:false,tipSel:false,answered:0,correct:0,readWords:0}}
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-S=Object.assign(fresh(),S||{});if(S.voice!=='device')S.voice='app';
+S=Object.assign(fresh(),S||{});['voice','devVoice','tapSay','auto','mute'].forEach(k=>delete S[k]);
 function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function save(){S.ts=Date.now();saveLocal()}
 
@@ -43,78 +43,28 @@ const wordIds=()=>Object.keys(S.words);
 const dueIds=()=>wordIds().filter(k=>S.words[k].due<=today()).sort((a,b)=>S.words[a].due.localeCompare(S.words[b].due)||S.words[a].box-S.words[b].box);
 const INT=[0,1,2,4,8,16];
 
-/* ===== Voz: audio grabado incluido en la app (paquetes por historia) y, si falta, la voz del móvil ===== */
-const PACKS=typeof AUDIO_PACKS!=='undefined'?AUDIO_PACKS:[];
-const AUD={};PACKS.forEach((p,pi)=>p.k.forEach(([k,o,l])=>(AUD[k]=AUD[k]||[]).push([pi,o,l])));
-const akey=typeof audKey==='function'?audKey:(t=>String(t).toLowerCase());
-const URLS=new Map(),LOADED={},LOADING={};
-const player=typeof Audio!=='undefined'?new Audio():null;let playTok=0;
-const canSpeak=typeof window!=='undefined'&&'speechSynthesis' in window;
-let VOICES=[];
-function loadVoices(){if(!canSpeak)return;try{VOICES=speechSynthesis.getVoices().filter(v=>/^nl/i.test(v.lang||'')).sort((a,b)=>(/nl[-_]NL/i.test(b.lang)-/nl[-_]NL/i.test(a.lang))||(/google|enhanced|premium|natural|neural/i.test(b.name)-/google|enhanced|premium|natural|neural/i.test(a.name)))}catch(e){VOICES=[]}
-  if(typeof view!=='undefined'&&view==='home'&&tab==='progress')render()}
-function devVoice(){if(S.devVoice){const v=VOICES.find(x=>x.voiceURI===S.devVoice);if(v)return v}return VOICES[0]||null}
-function loadPack(pi){if(LOADED[pi])return Promise.resolve();if(LOADING[pi])return LOADING[pi];
-  return LOADING[pi]=(PACKS[pi].buf?Promise.resolve(PACKS[pi].buf):fetch('audio/'+PACKS[pi].n+(PACKS[pi].h?'?v='+PACKS[pi].h:'')).then(r=>{if(!r.ok)throw new Error('audio');return r.arrayBuffer()})).then(buf=>{
-    PACKS[pi].k.forEach(([k,o,l])=>{if(!URLS.has(k))URLS.set(k,URL.createObjectURL(new Blob([new Uint8Array(buf,o,l)],{type:'audio/mpeg'})))});LOADED[pi]=true})
-    .catch(e=>{delete LOADING[pi];throw e})}
-const packsOf=id=>PACKS.map((p,i)=>p.n&&p.n.startsWith(id+'-')?i:-1).filter(i=>i>=0);
-
 /* ===== Textos añadidos desde un archivo .leesweg.json (se guardan en este dispositivo) ===== */
 function idb(){return new Promise((res,rej)=>{try{const q=indexedDB.open('leesweg',1);q.onupgradeneeded=()=>q.result.createObjectStore('textos',{keyPath:'id'});q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)}catch(e){rej(e)}})}
 function idbDo(mode,fn){return idb().then(db=>new Promise((res,rej)=>{const tx=db.transaction('textos',mode);const r=fn(tx.objectStore('textos'));
   tx.oncomplete=()=>{res(r&&r.result);db.close()};tx.onerror=tx.onabort=()=>{rej(tx.error);db.close()}}))}
 function mountText(rec){const raw=rec.historia;if(BASE.some(b=>b.id===raw.id))return false;unmountText(raw.id);
   const st=prep(raw);st.imp=true;CUSTOM.push(st);
-  (rec.audio||[]).forEach(a=>{const pi=PACKS.length;PACKS.push({n:a.n,k:a.k,buf:a.buf});a.k.forEach(([k,o,l])=>(AUD[k]=AUD[k]||[]).push([pi,o,l]))});
   refreshAll();return true}
-function unmountText(id){const i=CUSTOM.findIndex(s=>s.id===id);if(i<0)return;CUSTOM.splice(i,1);
-  PACKS.forEach((p,pi)=>{if(p.buf&&p.n.startsWith(id+'-')){p.k.forEach(([k])=>{if(AUD[k]){AUD[k]=AUD[k].filter(x=>x[0]!==pi);if(!AUD[k].length)delete AUD[k]}});PACKS[pi]={n:'',k:[]}}});
-  URLS.forEach(u=>{try{URL.revokeObjectURL(u)}catch(e){}});URLS.clear();Object.keys(LOADED).forEach(k=>delete LOADED[k]);Object.keys(LOADING).forEach(k=>delete LOADING[k]);
-  refreshAll()}
+function unmountText(id){const i=CUSTOM.findIndex(s=>s.id===id);if(i<0)return;CUSTOM.splice(i,1);refreshAll()}
 function loadAdded(){if(typeof indexedDB==='undefined')return;
-  idbDo('readonly',s=>s.getAll()).then(list=>{let n=0;(list||[]).forEach(r=>{if(BASE.some(b=>b.id===r.id))idbDo('readwrite',s=>s.delete(r.id)).catch(()=>{});else if(mountText(r))n++});
+  idbDo('readonly',s=>s.getAll()).then(list=>{let n=0;(list||[]).forEach(r=>{if(BASE.some(b=>b.id===r.id))idbDo('readwrite',s=>s.delete(r.id)).catch(()=>{});
+      else{if(r.audio){const c={id:r.id,historia:r.historia,added:r.added};idbDo('readwrite',s=>s.put(c)).catch(()=>{})}if(mountText(r))n++}});
     if(n&&view==='home')render()}).catch(()=>{})}
-function b64buf(t){const bin=atob(t);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer}
 function importText(d){const h=d&&d.historia;
-  if(!(d&&d.app==='leesweg'&&d.tipo==='texto'&&h&&typeof h.id==='string'&&typeof h.title==='string'&&Array.isArray(h.p)&&h.p.length&&Array.isArray(d.audio))){toast('Ese archivo no es un texto de Leesweg.');return}
+  if(!(d&&d.app==='leesweg'&&d.tipo==='texto'&&h&&typeof h.id==='string'&&typeof h.title==='string'&&Array.isArray(h.p)&&h.p.length)){toast('Ese archivo no es un texto de Leesweg.');return}
   if(BASE.some(b=>b.id===h.id)){toast(`«${h.title}» ya viene incluido en la app.`);return}
-  let rec;try{rec={id:h.id,historia:h,added:today(),audio:d.audio.map(a=>({n:a.n,k:a.k,buf:b64buf(a.b64)}))};prep(h)}catch(e){toast('El archivo está dañado: no se ha podido leer.');return}
+  let rec;try{rec={id:h.id,historia:h,added:today()};prep(h)}catch(e){toast('El archivo está dañado: no se ha podido leer.');return}
   const had=CUSTOM.some(s=>s.id===h.id);mountText(rec);
   const done=msg=>{modal=null;view='home';tab='read';lvlFilter='all';R=null;render();window.scrollTo(0,0);toast(msg)};
   idbDo('readwrite',s=>s.put(rec)).then(()=>done(had?`«${h.title}» actualizado.`:`«${h.title}» añadido a tus textos.`))
     .catch(()=>done(`«${h.title}» añadido, pero este navegador no deja guardarlo: desaparecerá al cerrar la app.`))}
 function readTextFile(input){const f=input.files&&input.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{let d=null;try{d=JSON.parse(r.result)}catch(e){}importText(d)};r.onerror=()=>toast('No se ha podido abrir el archivo.');r.readAsText(f);input.value=''}
-function prefetchStory(id){if(S.voice==='device')return;packsOf(id).forEach(pi=>loadPack(pi).catch(()=>{}))}
-function prefetchWords(ids){const st=new Set();ids.forEach(id=>{const w=S.words[id];const s=w&&w.ctx&&(w.ctx.sid||(allStories().find(b=>b.title===w.ctx.src)||{}).id);if(s)st.add(s)});st.forEach(prefetchStory)}
-function packFor(t){const e=AUD[akey(t)];if(!e)return -1;const cur=R&&R.st?packsOf(R.st.id):[];const hit=e.find(x=>LOADED[x[0]])||e.find(x=>cur.includes(x[0]))||e[0];return hit[0]}
-const has=t=>!!AUD[akey(t)];
-const splitSents=t=>String(t).split(/(?<=[.!?…»”])\s+/).map(x=>x.trim()).filter(Boolean);
-function planAudio(list){if(list.every(has))return list;const flat=list.flatMap(splitSents);if(flat.every(has))return flat;
-  if(list.length===1){const words=flat.join(' ').match(WRE)||[];if(words.length&&words.length<=6&&words.every(has))return words}return null}
-function speak(t,slow){t=String(t).trim();if(!t)return;speakList([t],slow)}
-function speakList(list,slow){list=list.map(x=>String(x).trim()).filter(Boolean);if(!list.length)return;
-  if(S.voice!=='device'&&player){const plan=planAudio(list);
-    if(plan){const urls=plan.map(t=>URLS.get(akey(t)));if(urls.every(Boolean))return playFiles(urls,slow);
-      const tok=++playTok;try{if(canSpeak)speechSynthesis.cancel()}catch(e){}
-      Promise.all([...new Set(plan.map(packFor))].map(loadPack)).then(()=>{if(tok!==playTok)return;const u=plan.map(t=>URLS.get(akey(t)));if(u.every(Boolean))playFiles(u,slow)}).catch(()=>{if(tok===playTok)deviceSpeak(list,slow)});return}}
-  deviceSpeak(list,slow)}
-function playFiles(urls,slow){const tok=++playTok;let i=0;try{if(canSpeak)speechSynthesis.cancel()}catch(e){}
-  const rate=slow?0.7:1;
-  const next=()=>{if(tok!==playTok||i>=urls.length)return;player.src=urls[i++];
-    try{player.preservesPitch=true;player.webkitPreservesPitch=true}catch(e){}
-    player.defaultPlaybackRate=rate;player.playbackRate=rate;
-    player.onended=()=>setTimeout(next,urls.length>1?180:0);player.onerror=()=>{if(tok===playTok)next()};
-    const p=player.play();if(p&&p.catch)p.catch(()=>{})};
-  next()}
-function deviceSpeak(list,slow){if(!canSpeak)return;++playTok;try{player&&player.pause()}catch(e){}
-  const go=()=>{try{speechSynthesis.resume()}catch(e){}const v=devVoice();
-    list.flatMap(splitSents).forEach(t=>{const u=new SpeechSynthesisUtterance(t.replace(/[“”«»"]/g,''));u.lang=v?v.lang:'nl-NL';if(v)u.voice=v;u.rate=slow?0.65:0.95;speechSynthesis.speak(u)})};
-  try{if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();setTimeout(go,80)}else go()}catch(e){}}
-const hasAudio=()=>(S.voice!=='device'&&!!player&&PACKS.length>0)||canSpeak;
-function stopSpeech(){++playTok;try{player&&player.pause()}catch(e){}try{if(canSpeak)speechSynthesis.cancel()}catch(e){}}
-
 /* ===== Utilidades ===== */
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const escRe=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -157,8 +107,6 @@ const I={
  check:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
  x:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
  back:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
- sound:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
- turtle:'<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M2.5 15.5c0-4.4 3.5-7.5 8-7.5s8 3.1 8 7.5z"/><circle cx="20.3" cy="13.2" r="2.3"/><rect x="4.5" y="15" width="3.2" height="4" rx="1.4"/><rect x="13.3" y="15" width="3.2" height="4" rx="1.4"/></svg>',
  book:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5c-3-.5-6 0-8 1.5zM12 6v14.5"/></svg>',
  cards:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="6" width="13" height="15" rx="2"/><path d="M8 3h11a2 2 0 0 1 2 2v13"/></svg>',
  chart:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/></svg>',
@@ -172,7 +120,6 @@ const I={
  hand:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-1.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v4.5c0 3.6-2.4 6.5-6 6.5-2.5 0-4-1.2-5.3-3.2L4.4 14a1.5 1.5 0 0 1 2.5-1.7L9 15"/><path d="M3 4h3M3 4l1.5-1.5M3 4l1.5 1.5"/></svg>',
  trash:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>'
 };
-const audioBtns=(t,size)=>`<button class="spk ${size||''}" data-act="say" data-v="${esc(t)}" aria-label="Escuchar">${I.sound}</button><button class="spk soft ${size||''}" data-act="sayslow" data-v="${esc(t)}" aria-label="Escuchar despacio" title="Más lento">${I.turtle}</button>`;
 const strengthName=b=>b>=4?'Sólida':b>=3?'En marcha':b>=1?'Frágil':'Nueva';
 const meter=b=>`<span class="meter ${b<=2?'low':''}" title="${strengthName(b)}" aria-label="Dominio: ${strengthName(b)}">${[1,2,3,4,5].map(k=>`<i class="${k<=b?'f':''}"></i>`).join('')}</span>`;
 const langSeg=()=>`<div class="seg" role="group" aria-label="Traducir a">${[['es','ES'],['en','EN']].map(([v,n])=>`<button class="${S.lang===v?'on':''}" data-act="lang" data-v="${v}" aria-pressed="${S.lang===v}">${n}</button>`).join('')}</div>`;
@@ -180,28 +127,29 @@ const langSeg=()=>`<div class="seg" role="group" aria-label="Traducir a">${[['es
 /* ===== Guardar palabras ===== */
 function findCtx(st,form){const re=blankRe(form);return st.sents.find(s=>re.test(s.nl))||st.sents[0]}
 function addWord(o){if(S.words[o.id])return false;
+  const old=S.gone&&S.gone[o.id];if(old){S.words[o.id]=old;delete S.gone[o.id];return true}   // vuelve con el progreso que tenía
   S.words[o.id]={nl:o.nl,es:o.es,en:o.en,form:o.form,ctx:o.ctx,box:0,due:today(),r:0,w:0,added:today()};return true}
+function removeWord(id){if(!S.words[id])return false;(S.gone=S.gone||{})[id]=S.words[id];delete S.words[id];return true}
 function entryFromTap(st,k,surf,sent){const g=gloss(st,k);const proper=g&&!g.l&&(/^[A-ZÁÉÍÓÚÑ]/.test(g.es)||['nederlands','koningsdag'].includes(k));
   const nl=g&&g.l?g.l:proper?surf:surf.toLowerCase();
   const es=g?(g.l?(g.les||g.es):g.es):'',en=g?(g.l?(g.len||g.en):g.en):'';
   return {id:idFor(st,k),nl,es,en,form:surf,ctx:{nl:sent.nl,es:sent.es||'',en:sent.en||'',src:st.title,sid:st.id}}}
 function entryFromKey(st,k){const s=findCtx(st,k.form);return {id:k.nl.toLowerCase(),nl:k.nl,es:k.es,en:k.en,form:k.form,ctx:{nl:s.nl,es:s.es,en:s.en,src:st.title,sid:st.id}}}
-function markSaved(id){document.querySelectorAll('.tw').forEach(b=>{if(b.dataset.id===id)b.classList.add('saved')})}
+function markSaved(id,on=true){document.querySelectorAll('.tw').forEach(b=>{if(b.dataset.id===id)b.classList.toggle('saved',on)})}
 
 /* ===== Vistas ===== */
 const app=document.getElementById('app'),sheetEl=document.getElementById('sheet');
 let view='home',tab='read',lvlFilter='all',wFilter='all',query='',openWord=null,R=null,Q=null,RES=null,modal=null;
 
-/* ===== Sin conexión: copia de la app y del audio en el móvil (sw.js) ===== */
-const SW_OK='serviceWorker' in navigator&&window.isSecureContext&&!!window.caches;let SW_FAIL=false;
+/* ===== Sin conexión: copia de la app en el móvil (sw.js) ===== */
+const SW_CACHE='leesweg-v2';const SW_OK='serviceWorker' in navigator&&window.isSecureContext&&!!window.caches;let SW_FAIL=false;
 function offlineInfo(){const el=document.getElementById('offst');if(!el)return;
   if(!SW_OK||SW_FAIL){el.textContent='No disponible aquí: funciona al abrir la app desde su web (GitHub Pages).';return}
   if(!navigator.serviceWorker.controller){el.textContent='Preparando la copia… vuelve a abrir la app en un momento.';return}
-  caches.open('leesweg-v1').then(c=>c.keys()).then(ks=>{const have=new Set(ks.map(r=>new URL(r.url).pathname.split('/').pop()));
-    const need=PACKS.filter(p=>p.n&&!p.buf);const ok=need.filter(p=>have.has(p.n)).length;
-    el.textContent=ok>=need.length?'Lista: la app y el audio de todos los textos están guardados en este móvil.':`Guardando el audio… (${ok} de ${need.length} archivos). Deja la app abierta con conexión.`;
-    if(ok<need.length)setTimeout(offlineInfo,3000)}).catch(()=>{el.textContent='No se ha podido comprobar.'})}
-function startOffline(){if(!SW_OK)return;const fail=()=>{SW_FAIL=true;offlineInfo()};try{navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(reg=>{if(reg.active)reg.active.postMessage('sync')}).catch(fail)}catch(e){fail()}}
+  caches.open(SW_CACHE).then(c=>Promise.all(['js/app.js','data/historias.js'].map(f=>c.match(f)))).then(m=>{const ok=m.every(Boolean);
+    el.textContent=ok?'Lista: la app y todos los textos están guardados en este móvil.':'Guardando la copia… deja la app abierta con conexión un momento.';
+    if(!ok)setTimeout(offlineInfo,3000)}).catch(()=>{el.textContent='No se ha podido comprobar.'})}
+function startOffline(){if(!SW_OK)return;const fail=()=>{SW_FAIL=true;offlineInfo()};try{navigator.serviceWorker.register('sw.js').catch(fail)}catch(e){fail()}}
 function render(){if(view!=='reader')closeSheet(true);document.body.classList.toggle('on-band',view==='home');
   if(view==='reader')renderReader();else if(view==='review')renderReview();else if(view==='results')renderResults();else renderHome();
   if(modal)app.insertAdjacentHTML('beforeend',modal())}
@@ -255,7 +203,6 @@ function fillWords(){const ul=document.getElementById('wlist');if(!ul)return;con
     if(wFilter==='weak'&&w.box>2)return false;if(wFilter==='strong'&&w.box<4)return false;if(wFilter==='due'&&w.due>today())return false;
     return !q||[w.nl,w.es,w.en].some(x=>strip(nrm(x||'')).includes(q))}).sort((a,b)=>S.words[a].box-S.words[b].box||a.localeCompare(b));
   ul.innerHTML=ks.length?ks.map(k=>{const w=S.words[k],open=openWord===k;return `<li class="wli"><div class="wrow">
-    <button class="spk sm" data-act="say" data-v="${esc(w.nl)}" aria-label="Escuchar">${I.sound}</button>
     <button class="w" data-act="wopen" data-v="${esc(k)}" aria-expanded="${open}" style="border:0;background:none;text-align:left;padding:0;flex:1;min-width:0;display:flex;flex-direction:column"><b lang="nl">${fmtNl(w.nl)}</b><span>${esc(meanOf(w))}</span></button>${meter(w.box)}</div>
     ${open?`<div class="wdet">${w.ctx?`<p class="q" lang="nl">${markForm(w.ctx.nl,w.form)}</p><p class="muted">${esc(meanOf(w.ctx))}</p><p class="note">De «${esc(w.ctx.src||'')}»</p>`:''}
       <p class="note">Repaso: ${w.due<=today()?'hoy':esc(w.due.split('-').reverse().join('/'))} · ${w.r} aciertos, ${w.w} fallos</p>
@@ -279,11 +226,6 @@ function progressView(ds){const total=Object.values(S.xpLog).reduce((a,b)=>a+b,0
     <div class="setrow"><div><b>Traducir a</b><small>Idioma de las traducciones y del repaso</small></div>${langSeg()}</div>
     <div class="setrow"><div><b>Objetivo diario</b><small>XP que quieres ganar cada día</small></div>${seg('goal',S.goal,[[10,'10'],[20,'20'],[30,'30'],[50,'50']])}</div>
     <div class="setrow"><div><b>Tamaño del texto</b><small>Para leer las historias</small></div>${seg('size',S.size,[['m','Normal'],['l','Grande']])}</div>
-    <div class="setrow"><div><b>Pronunciar al tocar</b><small>Lee en voz alta la palabra que tocas</small></div>${seg('tapsay',S.tapSay?1:0,[[1,'Sí'],[0,'No']])}</div>
-    <div class="setrow"><div><b>Voz</b><small>${S.voice==='device'?'La voz neerlandesa instalada en tu móvil':'Audio grabado que viene con la app: suena igual en todos los dispositivos'}</small></div>${seg('voice',S.voice,[['app','De la app'],['device','Del móvil']])}</div>
-    ${S.voice==='device'?(VOICES.length?`<div class="setrow"><div><b>Voz del móvil</b><small>Voces en neerlandés que tiene tu dispositivo</small></div><select class="vsel" id="devvoice">${VOICES.map(v=>`<option value="${esc(v.voiceURI)}" ${devVoice()===v?'selected':''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select></div>`
-      :`<p class="err">Tu dispositivo no tiene ninguna voz en neerlandés. En Android: Ajustes › Idioma › Salida de texto a voz › Motor de Google › Instalar datos de voz › Neerlandés. En iPhone: Ajustes › Accesibilidad › Contenido leído › Voces › Neerlandés. Mientras tanto, usa la voz «De la app».</p>`):''}
-    <div class="setrow"><div><b>Probar la voz</b><small lang="nl">Goedemorgen! Hoe gaat het?</small></div><button class="btn ghost sm" data-act="say" data-v="Goedemorgen! Hoe gaat het?">${I.sound}Escuchar</button></div>
     <div class="setrow"><div><b>Sin conexión</b><small id="offst">Comprobando…</small></div></div>
     <div class="setrow"><div><b>Textos añadidos</b><small>${CUSTOM.length?`${CUSTOM.length} ${plural(CUSTOM.length,'texto guardado','textos guardados')} en este dispositivo`:'Los que abres desde un archivo .leesweg.json'}</small></div><label class="btn ghost sm" style="cursor:pointer">Añadir<input type="file" data-addtext accept=".json,application/json" hidden></label></div>
     ${CUSTOM.map(s=>`<div class="setrow added"><div><b lang="nl">${esc(s.title)}</b><small>${esc(s.lvl)} · ${s.words} palabras</small></div><button class="btn ghost sm" data-act="askdeltext" data-id="${esc(s.id)}">${I.trash}Quitar</button></div>`).join('')}
@@ -293,29 +235,33 @@ function progressView(ds){const total=Object.values(S.xpLog).reduce((a,b)=>a+b,0
 /* ===== Lector ===== */
 function openStory(id){const st=getStory(id);if(!st)return;const rec=S.stories[id]||(S.stories[id]={});
   if(!rec.opened)rec.opened=today();S.cur=id;save();
-  R={st,sel:null,showSent:false,open:new Set(),ans:{},keysOpen:!rec.done,saved:[]};prefetchStory(id);view='reader';window.scrollTo(0,0);render()}
+  R={st,sel:null,showSent:false,open:new Set(),ans:{},keysOpen:!rec.done,saved:[]};view='reader';window.scrollTo(0,0);render()}
 function renderReader(){const st=R.st,lang=L();document.documentElement.style.setProperty('--read-size',S.size==='l'?'23px':'20px');
-  const saved=k=>!!S.words[k.nl.toLowerCase()];const nk=st.k.filter(k=>!saved(k)).length;
   app.innerHTML=`<header class="r-top"><div class="wrap r-top-in">
     <button class="icon-btn" data-act="home" aria-label="Volver a la biblioteca">${I.back}</button>
     <div class="r-title"><b lang="nl">${esc(st.title)}</b><small>${esc(st.lvl)} · ${st.words} palabras</small></div>
     ${langSeg()}</div><div class="r-prog"><i id="rprog"></i></div></header>
   <main class="wrap reader" id="reader">
     <div class="r-intro"><div><span class="lvl lvl-${esc(st.lvl)}">${esc(st.lvl)}</span></div><h1 lang="nl" id="c-t">${tapHTML(st.title,st,'t')}</h1>${st[lang]?`<p class="sub">${esc(st[lang])}</p>`:''}</div>
-    ${st.k.length?`<section class="box"><button class="keys-head" data-act="keys" aria-expanded="${R.keysOpen}"><div><b>Palabras clave · ${st.k.length}</b><div class="note">Salen en este texto: míralas antes de leer${nk<st.k.length?` · ${st.k.length-nk} ya en tu repaso`:''}</div></div>${I.down}</button>
-      ${R.keysOpen?`<p class="keys-help">Toca una para oírla. Con <b>＋</b> la guardas en la pestaña <b>Palabras</b>: la app te la irá preguntando, cada vez con más días de separación, hasta que te la sepas. En el texto aparecen con <span class="key-sample">subrayado de puntos</span>.</p><ul class="klist">${st.k.map((k,i)=>`<li class="kchip ${saved(k)?'on':''}"><button class="kw" data-act="say" data-v="${esc(k.nl)}"><b lang="nl">${fmtNl(k.nl)}</b><span>${esc(meanOf(k))}</span></button>
-        <button class="kadd" data-act="savekey" data-i="${i}" ${saved(k)?'disabled aria-label="Guardada"':'aria-label="Guardar"'}>${saved(k)?I.check:I.plus}</button></li>`).join('')}</ul>
-        ${nk>1?`<div class="keys-foot"><button class="btn sm" data-act="savekeys">${I.plus}Guardar las ${nk}</button></div>`:''}`:''}</section>`:''}
-    <div class="r-tools"><button class="toggle" data-act="bi" aria-pressed="${S.bi}"><i></i>Traducción visible</button>
-      <button class="ptool" data-act="sayall">${I.play}Escuchar todo</button></div>
+    ${keysHTML()}
+    <div class="r-tools"><button class="toggle" data-act="bi" aria-pressed="${S.bi}"><i></i>Traducción visible</button></div>
     ${S.tipSel?'':`<div class="hintcard"><span class="hi">${I.hand}</span><div><b>Toca</b> una palabra para traducirla. Para traducir <b>varias o una frase</b>, mantén el dedo sobre la primera y arrastra hasta la última, o desliza el dedo en horizontal por la línea.<br><button class="link" data-act="tipok">Entendido</button></div></div>`}
     <article class="text" lang="nl">${st.paras.map((par,pi)=>{const open=S.bi||R.open.has(pi);
       return `<div class="para ${open?'open':''}" data-p="${pi}"><p class="nl" id="c-p${pi}">${par.map(s=>tapHTML(s.nl,st,s.id)).join(' ')}</p>
-        <div class="para-tools" lang="es"><button class="ptool" data-act="psay" data-p="${pi}" aria-label="Escuchar el párrafo">${I.sound}</button><button class="ptool" data-act="psayslow" data-p="${pi}" aria-label="Escuchar despacio">${I.turtle}</button><button class="ptool ${open?'on':''}" data-act="ptr" data-p="${pi}">${I.lang}${open?'Ocultar':'Traducir'}</button></div>
+        <div class="para-tools" lang="es"><button class="ptool ${open?'on':''}" data-act="ptr" data-p="${pi}">${I.lang}${open?'Ocultar':'Traducir'}</button></div>
         <p class="tr" lang="${lang}">${esc(par.map(s=>s[lang]).join(' '))}</p></div>`}).join('')}</article>
     <section class="quiz" id="quiz">${quizHTML()}</section>
   </main>`;
   updProg();if(R.sel){if(R.sel.kind==='range'){const c=document.getElementById(R.sel.cid);if(c)paintRange(c,R.sel.i0,R.sel.i1)}else{const b=findTw();if(b)b.classList.add('on')}renderSheet()}}
+/* Palabras clave: tocar una la guarda en el repaso; volver a tocarla la quita */
+function keysHTML(){const st=R.st;if(!st.k.length)return '';const on=k=>!!S.words[k.nl.toLowerCase()];const n=st.k.filter(on).length;
+  return `<section class="keys" id="keysbox"><button class="keys-head" data-act="keys" aria-expanded="${R.keysOpen}">
+      <div class="keys-tit"><b>Palabras clave</b><small>${R.keysOpen?'Toca para guardar o quitar':'Salen en este texto'}</small></div>
+      <span class="kcount ${n?'on':''}" aria-label="${n} de ${st.k.length} guardadas">${n}/${st.k.length}</span>${I.down}</button>
+    ${R.keysOpen?`<div class="kgrid">${st.k.map((k,i)=>`<button class="kc ${on(k)?'on':''}" data-act="togkey" data-i="${i}" aria-pressed="${on(k)}">
+        <span class="kc-w" lang="nl">${fmtNl(k.nl)}</span><span class="kc-m">${esc(meanOf(k))}</span><i class="kc-t" aria-hidden="true">${I.check}</i></button>`).join('')}</div>
+      <div class="keys-foot"><button class="link" data-act="allkeys" data-v="${n<st.k.length?1:0}">${n<st.k.length?'Guardar todas':'Quitar todas'}</button></div>`:''}</section>`}
+function paintKeys(){const el=document.getElementById('keysbox');if(el)el.outerHTML=keysHTML()}
 function quizHTML(){const st=R.st,lang=L();if(!st.q.length)return `<h2>Fin del texto</h2>${finishBtn()}`;
   const n=Object.keys(R.ans).length;
   return `<h2>¿Lo has entendido?</h2><p class="note">¿Verdadero o falso? Puedes tocar las palabras y volver a mirar el texto.</p>
@@ -339,7 +285,6 @@ function openSheet(btn,force){if(!force&&R.sel&&btn.classList.contains('on')){cl
   const same=[...document.querySelectorAll(`.tw`)].filter(b=>b.dataset.s===btn.dataset.s&&b.dataset.k===btn.dataset.k);
   R.sel={kind:'word',k:btn.dataset.k,s:btn.dataset.s,f:btn.textContent,n:same.indexOf(btn)};
   same.forEach((b,i)=>b.dataset.n=i);btn.classList.add('on');R.showSent=false;renderSheet();
-  if(S.tapSay)speak(btn.textContent);
   requestAnimationFrame(()=>{const h=sheetEl.firstElementChild?sheetEl.firstElementChild.offsetHeight:0,r=btn.getBoundingClientRect();
     if(r.bottom>innerHeight-h-12)window.scrollBy({top:r.bottom-(innerHeight-h)+40,behavior:'smooth'});else if(r.top<70)window.scrollBy({top:r.top-90,behavior:'smooth'})})}
 function renderSheet(){if(R.sel&&R.sel.kind==='range')return renderRangeSheet();renderWordSheet()}
@@ -352,16 +297,16 @@ function renderWordSheet(){const st=R.st,sel=R.sel,lang=L();const g=gloss(st,sel
   sheetEl.hidden=false;
   sheetEl.innerHTML=`<div class="wrap" style="padding:0"><div class="sheet-in" role="dialog" aria-label="Traducción de ${esc(sel.f)}">
     <div class="grab"></div>
-    <div class="sh-head"><div class="sh-word"><b lang="nl">${artOnly?`<span class="art art-${artOnly}">${artOnly}</span> `:''}${esc(sel.f)}</b><span style="display:flex;gap:8px">${audioBtns(sel.f,'sm')}</span></div>
+    <div class="sh-head"><div class="sh-word"><b lang="nl">${artOnly?`<span class="art art-${artOnly}">${artOnly}</span> `:''}${esc(sel.f)}</b></div>
       <button class="icon-btn" data-act="shclose" aria-label="Cerrar">${I.x}</button></div>
     ${isKey?'<span class="badge-key">Palabra clave de este texto</span>':''}
     <div class="sh-mean" lang="${lang}">${means.length?means.map(m=>`<span>${esc(m)}</span>`).join(''):'<span class="muted">No tengo esta palabra en el diccionario. Mira la traducción de la frase.</span>'}</div>
     ${g&&g.l&&!artOnly?`<div class="base"><span class="muted">Forma base</span> · <b lang="nl">${fmtNl(g.l)}</b> = ${esc(baseMean)}</div>`:''}
     ${g&&g.pl&&keyOf(g.pl)!==sel.k?`<div class="base"><span class="muted">Plural</span> · <b lang="nl">${esc(g.pl)}</b></div>`:''}
-    <div class="sh-acts"><button class="btn ${saved?'saved':'primary'}" data-act="save" ${saved||!g?'disabled':''}>${saved?I.check+'Guardada':I.plus+'Guardar'}</button>
+    <div class="sh-acts"><button class="btn ${saved?'saved':'primary'}" data-act="save" aria-pressed="${saved}" ${!g?'disabled':''}>${saved?I.check+'Guardada':I.plus+'Guardar'}</button>
       <button class="btn ghost" data-act="shsent" aria-expanded="${R.showSent}">${I.lang}${R.showSent?'Ocultar frase':'Traducir frase'}</button></div>
     ${R.showSent&&sent?`<div class="sh-sent"><div class="sh-sent-row"><div><p class="nlq" lang="nl">${esc(hl).replace('\u0001','<mark>').replace('\u0002','</mark>')}</p>
-      <p class="trq" lang="${lang}">${esc(sent[lang]||sent.es)}</p></div><button class="spk sm" data-act="say" data-v="${esc(sent.nl)}" aria-label="Escuchar la frase">${I.sound}</button></div>
+      <p class="trq" lang="${lang}">${esc(sent[lang]||sent.es)}</p></div></div>
       ${sent.note?`<p class="tip">${esc(sent.note)}</p>`:''}</div>`:''}
   </div></div>`;
   const main=document.getElementById('reader');if(main)main.style.paddingBottom=(sheetEl.firstElementChild.offsetHeight+30)+'px'}
@@ -414,7 +359,7 @@ function openRange(c,a,b){const ws=wordsIn(c).slice(a,b+1);const rg=document.cre
   const text=rg.toString().replace(/\s+/g,' ').trim();
   const sel={kind:'range',cid:c.id,i0:a,i1:b,text,clean:cleanFrag(text),sids:[...new Set(ws.map(w=>w.dataset.s))],words:ws.map(w=>({k:w.dataset.k,f:w.textContent,s:w.dataset.s,ti:+w.dataset.ti,tn:+w.dataset.tn||1})),tr:{mode:'parts',parts:[]}};
   document.querySelectorAll('.tw.on').forEach(x=>x.classList.remove('on'));
-  R.sel=sel;R.showSent=false;paintRange(c,a,b);resolveRange(sel);renderSheet();if(S.tapSay)speak(sel.clean);
+  R.sel=sel;R.showSent=false;paintRange(c,a,b);resolveRange(sel);renderSheet();
   requestAnimationFrame(()=>{const h=sheetEl.firstElementChild?sheetEl.firstElementChild.offsetHeight:0,r=ws[ws.length-1].getBoundingClientRect();
     if(r.bottom>innerHeight-h-12)window.scrollBy({top:r.bottom-(innerHeight-h)+40,behavior:'smooth'})})}
 function chunksOf(st,sid){st.chs=st.chs||{};if(sid in st.chs)return st.chs[sid];
@@ -442,20 +387,20 @@ function renderRangeSheet(){const st=R.st,sel=R.sel,lang=L(),tr=sel.tr;const sen
     <div class="grab"></div>
     <div class="sh-head"><div class="sh-frag"><span class="note">Fragmento seleccionado</span><b lang="nl">${esc(sel.clean)}</b></div>
       <button class="icon-btn" data-act="shclose" aria-label="Cerrar">${I.x}</button></div>
-    <div style="display:flex;gap:8px">${audioBtns(sel.clean,'sm')}</div>
     ${trHTML}
     <div class="wbw-wrap"><span class="note">Palabra por palabra</span><div class="wbw">${wbw}</div></div>
-    <div class="sh-acts"><button class="btn ${saved?'saved':'primary'}" data-act="save" ${saved||!exact?'disabled':''}>${saved?I.check+'Guardada':I.plus+'Guardar'}</button>
+    <div class="sh-acts"><button class="btn ${saved?'saved':'primary'}" data-act="save" aria-pressed="${saved}" ${!exact&&!saved?'disabled':''}>${saved?I.check+'Guardada':I.plus+'Guardar'}</button>
       <button class="btn ghost" data-act="shsent" aria-expanded="${R.showSent}">${I.lang}${R.showSent?'Ocultar frase':(sents.length>1?'Ver frases':'Ver frase')}</button></div>
-    ${R.showSent?`<div class="sh-sent">${sents.map(x=>`<div class="sh-sent-row"><div><p class="nlq" lang="nl">${sents.length===1?markForm(x.nl,sel.clean):esc(x.nl)}</p><p class="trq" lang="${lang}">${esc(x[lang]||x.es)}</p></div><button class="spk sm" data-act="say" data-v="${esc(x.nl)}" aria-label="Escuchar la frase">${I.sound}</button></div>${x.note?`<p class="tip">${esc(x.note)}</p>`:''}`).join('')}</div>`:''}
+    ${R.showSent?`<div class="sh-sent">${sents.map(x=>`<div class="sh-sent-row"><div><p class="nlq" lang="nl">${sents.length===1?markForm(x.nl,sel.clean):esc(x.nl)}</p><p class="trq" lang="${lang}">${esc(x[lang]||x.es)}</p></div></div>${x.note?`<p class="tip">${esc(x.note)}</p>`:''}`).join('')}</div>`:''}
   </div></div>`;
   const main=document.getElementById('reader');if(main)main.style.paddingBottom=(sheetEl.firstElementChild.offsetHeight+30)+'px'}
 function pickChunk(sid,a,b){const ws=[...document.querySelectorAll('.tw')].filter(w=>w.dataset.s===sid&&+w.dataset.ti>=a&&+w.dataset.ti<=b);if(!ws.length)return;
   const c=contOf(ws[0]),all=wordsIn(c);openRange(c,all.indexOf(ws[0]),all.indexOf(ws[ws.length-1]))}
-function saveRange(){const st=R.st,sel=R.sel;if(sel.tr.mode!=='exact')return;const first=sel.words[0]&&gloss(st,sel.words[0].k);
+function unsave(id){if(!removeWord(id))return;R.saved=R.saved.filter(x=>x!==id);save();markSaved(id,false);renderSheet();paintKeys();toast('Quitada de tu repaso.')}
+function saveRange(){const st=R.st,sel=R.sel;if(S.words[keyOf(sel.clean).toLowerCase()])return unsave(keyOf(sel.clean).toLowerCase());if(sel.tr.mode!=='exact')return;const first=sel.words[0]&&gloss(st,sel.words[0].k);
   const proper=first&&!first.l&&/^[A-ZÁÉÍÓÚÑ]/.test(first.es);const nl=proper?sel.clean:sel.clean.charAt(0).toLowerCase()+sel.clean.slice(1);
   const ctx=sentOf(st,sel.sids[0]);const o={id:keyOf(sel.clean).toLowerCase(),nl,es:sel.tr.es,en:sel.tr.en||sel.tr.es,form:sel.clean,ctx:{nl:ctx.nl,es:ctx.es||'',en:ctx.en||'',src:st.title,sid:st.id}};
-  if(addWord(o)){R.saved.push(o.id);save();renderSheet();toast(`«${o.nl}» guardada: la repasarás en Palabras.`)}}
+  if(addWord(o)){R.saved.push(o.id);save();renderSheet();paintKeys();toast(`«${o.nl}» guardada: la repasarás en Palabras.`)}}
 
 /* ===== Repaso ===== */
 function pool(){const m=new Map();
@@ -468,19 +413,18 @@ function distractMeaning(w){const lang=L(),tgt=meanOf(w);let c=pool().filter(p=>
 function distractForm(w){const f=String(w.form).toLowerCase();let c=pool().filter(p=>p.id!==w.id&&p.form&&p.form.toLowerCase()!==f&&!/\s/.test(p.form));
   const same=c.filter(p=>isNoun(p.nl)===isNoun(w.nl));if(same.length>=3)c=same;
   const out=[];shuffle(c).forEach(p=>{const x=p.form.toLowerCase();if(out.length<3&&!out.includes(x))out.push(x)});return out}
-function mkEx(id,prefer){const w=Object.assign({id},S.words[id]);const audio=hasAudio();const ctxOk=!!(w.ctx&&w.form&&blankRe(w.form).test(w.ctx.nl));
+function mkEx(id,prefer){const w=Object.assign({id},S.words[id]);const ctxOk=!!(w.ctx&&w.form&&blankRe(w.form).test(w.ctx.nl));
   const b=w.box||0;let types;
-  if(b===0)types=['mc','mc',audio?'listen':'mc'];
-  else if(b===1)types=ctxOk?['cloze','cloze','mc']:['mc',audio?'listen':'mc'];
-  else if(b===2)types=ctxOk?['cloze',audio?'listen':'mc','flash']:['flash',audio?'listen':'mc'];
+  if(b===0)types=['mc'];
+  else if(b===1)types=ctxOk?['cloze','cloze','mc']:['mc'];
+  else if(b===2)types=ctxOk?['cloze','mc','flash']:['flash','mc'];
   else types=['type','flash',ctxOk?'cloze':'type'];
   let t=prefer||types[Math.floor(Math.random()*types.length)];
   if(t==='cloze'&&(!ctxOk||distractForm(w).length<2))t='mc';
-  if(t==='listen'&&!audio)t='mc';
-  if(t==='mc'||t==='listen'){const d=distractMeaning(w);if(!d.length)t='flash';else return {t,w,opts:shuffle([meanOf(w),...d]),answer:meanOf(w),mk:()=>mkEx(id,t)}}
+  if(t==='mc'){const d=distractMeaning(w);if(!d.length)t='flash';else return {t,w,opts:shuffle([meanOf(w),...d]),answer:meanOf(w),mk:()=>mkEx(id,t)}}
   if(t==='cloze'){const ans=String(w.form).toLowerCase();return {t,w,opts:shuffle([ans,...distractForm(w)]),answer:ans,mk:()=>mkEx(id,t)}}
   return {t,w,mk:()=>mkEx(id,t)}}
-function startReview(ids,title){ids=ids.slice(0,12);if(!ids.length)return;prefetchWords(ids);
+function startReview(ids,title){ids=ids.slice(0,12);if(!ids.length)return;
   const queue=shuffle(ids).map(id=>mkEx(id));
   Q={queue,i:0,graded:{},firstOk:0,firstTotal:0,requeued:0,checked:false,res:null,sel:null,input:'',revealed:false,t0:Date.now(),title:title||'Repaso'};
   view='review';window.scrollTo(0,0);render();focusInput()}
@@ -488,14 +432,13 @@ const cur=()=>Q.queue[Q.i];
 function grade(id,ok){if(!Q||!S.words[id])return;const st=S.words[id];const first=!(id in Q.graded);
   if(first){Q.graded[id]={ok,before:st.box};if(ok){st.box=Math.min(st.box+1,5);st.r++}else{st.box=0;st.w++}st.due=addDays(today(),ok?INT[st.box]:0)}
   else if(!ok&&Q.graded[id].ok){Q.graded[id].ok=false;st.box=Math.max(0,st.box-1);st.due=today()}}
-function canCheck(){const e=cur();if(['mc','listen','cloze'].includes(e.t))return Q.sel!==null;if(e.t==='type')return Q.input.trim().length>0;return false}
+function canCheck(){const e=cur();if(['mc','cloze'].includes(e.t))return Q.sel!==null;if(e.t==='type')return Q.input.trim().length>0;return false}
 function optsHTML(e,nl){return `<div class="opts">${e.opts.map((o,k)=>{let c='';if(Q.checked){if(o===e.answer)c='right';else if(Q.sel===k)c='wrong'}else if(Q.sel===k)c='sel';
   return `<button class="opt ${nl?'nl':''} ${c}" data-act="pick" data-v="${k}" ${Q.checked?'disabled':''}><span class="key">${k+1}</span><span ${nl?'lang="nl"':''}>${esc(o)}</span></button>`}).join('')}</div>`}
 const ctxBox=(w,inner)=>`<div class="ctx" lang="nl">${inner}<span class="src" lang="es">De «${esc(w.ctx.src||'')}»</span></div>`;
 function exHTML(e){const w=e.w,lang=L(),ln=lang==='es'?'español':'inglés';
   switch(e.t){
-  case 'mc':return `<div class="kind-row"><h2 class="kind">¿Qué significa?</h2></div><div class="say"><p class="word-big" lang="nl">${fmtNl(w.nl)}</p><span style="display:flex;gap:8px">${audioBtns(w.nl)}</span></div>`+optsHTML(e);
-  case 'listen':return `<div class="kind-row"><h2 class="kind">¿Qué palabra has oído?</h2></div><div class="listen">${audioBtns(w.nl)}</div>`+optsHTML(e);
+  case 'mc':return `<div class="kind-row"><h2 class="kind">¿Qué significa?</h2></div><div class="say"><p class="word-big" lang="nl">${fmtNl(w.nl)}</p></div>`+optsHTML(e);
   case 'cloze':{const fill=Q.checked?{t:e.answer,cls:Q.res.ok?'ok':'no'}:Q.sel!==null?{t:e.opts[Q.sel]}:null;
     return `<div class="kind-row"><h2 class="kind">Completa la frase</h2></div>${ctxBox(w,markForm(w.ctx.nl,w.form,'blank',fill))}<p class="hint">Pista: significa «${esc(meanOf(w))}».</p>`+optsHTML(e,true)}
   case 'type':return `<div class="kind-row"><h2 class="kind">Escríbelo en neerlandés</h2></div><p class="word-big" style="font-family:var(--f-display)">${esc(meanOf(w))}</p>
@@ -503,7 +446,7 @@ function exHTML(e){const w=e.w,lang=L(),ln=lang==='es'?'español':'inglés';
     <input id="ans" class="answer-input" lang="nl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Escribe en neerlandés" value="${esc(Q.input)}" ${Q.checked?'disabled':''}>
     ${w.ctx&&w.form?`<p class="hint">Sale en: <span lang="nl" style="font-family:var(--f-read)">${markForm(w.ctx.nl,w.form,'blank')}</span></p>`:''}`;
   case 'flash':return `<div class="kind-row"><h2 class="kind">¿Recuerdas qué significa?</h2></div>
-    <div class="flash"><div class="say"><p class="word-big" lang="nl">${fmtNl(w.nl)}</p><span style="display:flex;gap:8px">${audioBtns(w.nl)}</span></div>
+    <div class="flash"><div class="say"><p class="word-big" lang="nl">${fmtNl(w.nl)}</p></div>
       ${w.ctx?`<p lang="nl" style="font-family:var(--f-read);font-size:1.1rem">${markForm(w.ctx.nl,w.form)}</p>`:''}
       ${Q.revealed?`<p class="reveal" lang="${lang}">${esc(meanOf(w))}</p>${w.ctx?`<p class="muted">${esc(meanOf(w.ctx))}</p>`:''}`:`<p class="hint">Piensa la respuesta en ${ln} y luego compruébala.</p>`}</div>`}}
 function footHTML(){const e=cur();
@@ -516,8 +459,7 @@ function renderReview(){const e=cur(),pct=Math.round(Q.i/Q.queue.length*100);
   app.innerHTML=`<header class="l-top wrap"><button class="icon-btn" data-act="quit" aria-label="Salir del repaso">${I.x}</button>
     <div class="bar"><i style="width:${pct}%"></i></div><span class="mono muted">${Q.i+1}/${Q.queue.length}</span></header>
     <main class="wrap ex">${exHTML(e)}</main>
-    <footer class="answer ${Q.checked?(Q.res.ok?'good':'bad'):''}"><div class="wrap ans-in">${footHTML()}</div></footer>`;
-  if(!e.spoken){e.spoken=true;if(e.t==='listen'||(e.t==='mc'&&S.auto))speak(e.w.nl)}}
+    <footer class="answer ${Q.checked?(Q.res.ok?'good':'bad'):''}"><div class="wrap ans-in">${footHTML()}</div></footer>`}
 function focusInput(){if(!Q||Q.checked)return;const i=document.getElementById('ans');if(i)i.focus({preventScroll:true})}
 function checkTyped(user,target){const u=nrm(user),t=nrm(target);if(u===t)return {ok:true};
   const loose=x=>strip(x);if(loose(u)===loose(t))return {ok:true,note:`Ojo con los acentos: <b lang="nl">${fmtNl(target)}</b>.`};
@@ -527,12 +469,12 @@ function checkTyped(user,target){const u=nrm(user),t=nrm(target);if(u===t)return
   const core=m?m[2]:t,uc=(u.match(/^(?:de|het) (.+)$/)||[0,u])[1];if(core.length>=5&&lev(loose(core),loose(uc))===1)return {ok:true,note:`Casi perfecto, ojo con la ortografía: <b lang="nl">${fmtNl(target)}</b>.`};
   return {ok:false}}
 function doCheck(dunno){const e=cur(),w=e.w;if(Q.checked)return;let r={ok:false};
-  if(['mc','listen','cloze'].includes(e.t)){r.ok=!dunno&&Q.sel!==null&&e.opts[Q.sel]===e.answer;if(Q.sel===null)Q.sel=-1}
+  if(['mc','cloze'].includes(e.t)){r.ok=!dunno&&Q.sel!==null&&e.opts[Q.sel]===e.answer;if(Q.sel===null)Q.sel=-1}
   else if(e.t==='type'){r=dunno?{ok:false}:checkTyped(Q.input,w.nl)}
   if(e.t==='cloze')r.sol=`<span lang="nl" class="exq">${markForm(w.ctx.nl,w.form)}</span><br>${esc(meanOf(w.ctx))}`;
   else{if(!r.ok||e.t!=='type')r.sol=`<b lang="nl">${fmtNl(w.nl)}</b> = ${esc(meanOf(w))}`;
     if(w.ctx)r.ex=`<span lang="nl" class="exq">${markForm(w.ctx.nl,w.form)}</span> — ${esc(meanOf(w.ctx))}`}
-  settle(e,r);if(e.t!=='cloze')speak(w.nl)}
+  settle(e,r)}
 function settle(e,r){grade(e.w.id,r.ok);S.answered++;if(r.ok)S.correct++;
   if(!e.counted){e.counted=true;Q.firstTotal++;if(r.ok)Q.firstOk++}
   if(!r.ok&&!e.retry&&Q.requeued<4){const c=e.mk();c.retry=true;c.counted=true;Q.queue.push(c);Q.requeued++}
@@ -574,26 +516,22 @@ document.addEventListener('click',ev=>{
     case 'tab':tab=v;openWord=null;render();window.scrollTo(0,0);break;
     case 'lvl':lvlFilter=v;render();break;
     case 'open':openStory(b.dataset.id);break;
-    case 'home':stopSpeech();view='home';R=null;RES=null;tab=tab||'read';render();window.scrollTo(0,0);break;
+    case 'home':view='home';R=null;RES=null;tab=tab||'read';render();window.scrollTo(0,0);break;
     case 'review':{const ids=dueIds();if(ids.length)startReview(ids,'Repaso');else toast('No tienes palabras pendientes de repaso.');break}
     case 'practice':startReview(shuffle(wordIds()).sort((x,y)=>S.words[x].box-S.words[y].box),'Práctica');break;
-    case 'say':speak(v);break;
-    case 'sayslow':speak(v,true);break;
     case 'lang':S.lang=v;save();if(view==='reader'){const y=scrollY;render();window.scrollTo(0,y)}else render();break;
     case 'goal':S.goal=+v;save();render();break;
     case 'size':S.size=v;save();render();break;
-    case 'tapsay':S.tapSay=v==='1';save();render();break;
-    case 'voice':S.voice=v;save();render();speak('Goedemorgen! Hoe gaat het?');break;
     case 'export':{try{const blob=new Blob([JSON.stringify({app:'leesweg',v:1,fecha:new Date().toISOString(),estado:S},null,1)],{type:'application/json'});
       const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='leesweg-progreso-'+today()+'.json';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);toast('Copia descargada.')}catch(e){toast('No se ha podido descargar aquí.')}break}
-    case 'doimport':if(PENDING){S=Object.assign(fresh(),PENDING);if(S.voice!=='device')S.voice='app';PENDING=null;modal=null;save();render();toast('Progreso cargado.')}break;
+    case 'doimport':if(PENDING){S=Object.assign(fresh(),PENDING);['voice','devVoice','tapSay','auto','mute'].forEach(k=>delete S[k]);PENDING=null;modal=null;save();render();toast('Progreso cargado.')}break;
     case 'askdeltext':{const st=getStory(b.dataset.id);if(!st)break;DEL=st.id;dialog('¿Quitar este texto?',`«${esc(st.title)}» desaparecerá de tus textos en este dispositivo. Tus palabras guardadas se quedan y puedes volver a añadirlo con su archivo.`,'deltext','Quitar',true);break}
     case 'deltext':{const id=DEL;DEL=null;modal=null;if(!id)break;unmountText(id);if(S.cur===id){S.cur=null;save()}idbDo('readwrite',s=>s.delete(id)).catch(()=>{});render();toast('Texto quitado.');break}
     case 'wfilter':wFilter=v;render();break;
     case 'wopen':openWord=openWord===v?null:v;fillWords();break;
-    case 'wdel':delete S.words[v];openWord=null;save();render();toast('Palabra quitada de tu lista.');break;
+    case 'wdel':removeWord(v);openWord=null;save();render();toast('Palabra quitada de tu lista.');break;
     case 'askreset':dialog('¿Borrar todo el progreso?','Perderás la racha, la XP, las lecturas y todas las palabras guardadas. No se puede deshacer.','reset','Borrar',true);break;
-    case 'reset':{const keep={lang:S.lang,voice:S.voice,devVoice:S.devVoice,size:S.size,goal:S.goal,tipSel:S.tipSel};S=Object.assign(fresh(),keep);save();modal=null;render();break}
+    case 'reset':{const keep={lang:S.lang,size:S.size,goal:S.goal,tipSel:S.tipSel};S=Object.assign(fresh(),keep);save();modal=null;render();break}
     /* lector */
     case 'w':openSheet(b);break;
     case 'shclose':closeSheet();break;
@@ -601,24 +539,28 @@ document.addEventListener('click',ev=>{
     case 'pickchunk':pickChunk(b.dataset.s,+b.dataset.a,+b.dataset.b);break;
     case 'shsent':R.showSent=!R.showSent;renderSheet();break;
     case 'save':if(R.sel.kind==='range'){saveRange();break}{const st=R.st,sent=R.sel.s==='t'?{nl:st.title,es:st.es,en:st.en}:getSent(st,R.sel.s);const o=entryFromTap(st,R.sel.k,R.sel.f,sent);
-      if(addWord(o)){R.saved.push(o.id);save();markSaved(o.id);renderSheet();toast(`«${o.nl}» guardada: la repasarás en Palabras.`)}break}
-    case 'keys':R.keysOpen=!R.keysOpen;{const y=scrollY;render();window.scrollTo(0,y)}break;
-    case 'savekey':{const st=R.st,o=entryFromKey(st,st.k[+b.dataset.i]);if(addWord(o)){R.saved.push(o.id);save();markSaved(o.id)}const y=scrollY;render();window.scrollTo(0,y);break}
-    case 'savekeys':{const st=R.st;let n=0;st.k.forEach(k=>{const o=entryFromKey(st,k);if(addWord(o)){R.saved.push(o.id);n++;markSaved(o.id)}});save();const y=scrollY;render();window.scrollTo(0,y);if(n)toast(`${n} ${plural(n,'palabra guardada','palabras guardadas')}.`);break}
+      if(S.words[o.id]){unsave(o.id);break}
+      if(addWord(o)){R.saved.push(o.id);save();markSaved(o.id);renderSheet();paintKeys();toast(`«${o.nl}» guardada: la repasarás en Palabras.`)}break}
+    case 'keys':R.keysOpen=!R.keysOpen;paintKeys();break;
+    case 'togkey':{const st=R.st,k=st.k[+b.dataset.i],id=k.nl.toLowerCase();
+      if(S.words[id]){removeWord(id);R.saved=R.saved.filter(x=>x!==id);markSaved(id,false)}
+      else{const o=entryFromKey(st,k);if(addWord(o)){R.saved.push(o.id);markSaved(o.id)}}
+      save();paintKeys();break}
+    case 'allkeys':{const st=R.st,add=v==='1';st.k.forEach(k=>{const id=k.nl.toLowerCase();
+        if(add){const o=entryFromKey(st,k);if(addWord(o)){R.saved.push(o.id);markSaved(o.id)}}
+        else if(removeWord(id)){R.saved=R.saved.filter(x=>x!==id);markSaved(id,false)}});
+      save();paintKeys();break}
     case 'bi':S.bi=!S.bi;R.open.clear();save();{const y=scrollY;render();window.scrollTo(0,y)}break;
     case 'ptr':{const p=+b.dataset.p,el=b.closest('.para');const open=!el.classList.contains('open');el.classList.toggle('open',open);if(open)R.open.add(p);else R.open.delete(p);
       b.classList.toggle('on',open);b.innerHTML=I.lang+(open?'Ocultar':'Traducir');break}
-    case 'psay':speak(R.st.paras[+b.dataset.p].map(s=>s.nl).join(' '));break;
-    case 'psayslow':speak(R.st.paras[+b.dataset.p].map(s=>s.nl).join(' '),true);break;
-    case 'sayall':speak(R.st.sents.map(s=>s.nl).join(' '));break;
     case 'tf':{const i=+b.dataset.i;if(R.ans[i]!==undefined)break;R.ans[i]=b.dataset.v==='1';const q=document.getElementById('quiz');if(q)q.innerHTML=quizHTML();break}
-    case 'finish':stopSpeech();finishStory();break;
+    case 'finish':finishStory();break;
     /* resultados */
     case 'reskeys':{const st=RES.st;let n=0;st.k.forEach(k=>{if(addWord(entryFromKey(st,k)))n++});save();render();if(n)toast(`${n} ${plural(n,'palabra guardada','palabras guardadas')}.`);break}
     /* repaso */
     case 'quit':dialog('¿Salir del repaso?','Lo que ya has respondido cuenta para tus palabras, pero no sumarás la XP del repaso.','leave','Salir',false);break;
     case 'leave':modal=null;save();Q=null;view='home';render();break;
-    case 'pick':{if(Q.checked)break;Q.sel=+v;const e=cur();if(e.t==='cloze')speak(e.opts[Q.sel]);render();break}
+    case 'pick':{if(Q.checked)break;Q.sel=+v;render();break}
     case 'check':if(canCheck())doCheck(false);break;
     case 'dunno':doCheck(true);break;
     case 'reveal':Q.revealed=true;render();break;
@@ -628,7 +570,6 @@ document.addEventListener('click',ev=>{
   }});
 let PENDING=null,DEL=null;
 document.addEventListener('change',ev=>{
-  if(ev.target.id==='devvoice'){S.devVoice=ev.target.value;save();speak('Goedemorgen! Hoe gaat het?')}
   if(ev.target.hasAttribute&&ev.target.hasAttribute('data-addtext')){readTextFile(ev.target);return}
   if(ev.target.id==='imp'&&ev.target.files&&ev.target.files[0]){const f=ev.target.files[0];const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(d&&d.tipo==='texto'){importText(d);return}const st=d&&d.estado;if(!st||typeof st!=='object'||typeof st.words!=='object')throw 0;PENDING=st;
       dialog('¿Cargar esta copia?',`Tiene ${Object.keys(st.words).length} palabras guardadas y ${Object.keys(st.stories||{}).length} textos empezados. Sustituirá el progreso de este dispositivo.`,'doimport','Cargar',false)}catch(e){toast('Ese archivo no es una copia de Leesweg.')}};r.readAsText(f);ev.target.value=''}});
@@ -646,7 +587,6 @@ document.addEventListener('keydown',ev=>{
   if(e.opts&&!Q.checked&&ev.target.id!=='ans'&&/^[1-4]$/.test(ev.key)&&+ev.key<=e.opts.length){Q.sel=+ev.key-1;render()}});
 document.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.classList&&ev.target.classList.contains('tw')){ev.preventDefault();ev.target.click()}},true);
 window.addEventListener('scroll',()=>{if(view==='reader')updProg()},{passive:true});
-if(canSpeak){try{loadVoices();speechSynthesis.addEventListener('voiceschanged',loadVoices)}catch(e){}}
 render();
 loadAdded();
 startOffline();
