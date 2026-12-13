@@ -5,7 +5,7 @@ al español y al inglés de cada frase, de cada palabra en su contexto y de lo q
 Funciona sin servidor y sin claves de API: todo el contenido (textos, traducciones y audio) va dentro del repo.
 **Funciona sin conexión** y se puede **instalar en el móvil** (menú del navegador › Añadir a pantalla de inicio).
 
-**App:** https://vcerdan21.github.io/leesweg/
+**App:** https://vcerdan21.github.io/Leesweg/
 
 ## Qué hace
 
