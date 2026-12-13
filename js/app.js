@@ -384,7 +384,8 @@ function resolveRange(sel){const st=R.st;
   sel.tr=exact?{mode:'exact',es:segs.map(x=>x.es).join('\n'),en:segs.map(x=>x.en).join('\n'),parts:parts.length>1?parts:null}:{mode:'parts',parts,need}}
 function renderRangeSheet(){const st=R.st,sel=R.sel,lang=L(),tr=sel.tr;const sents=sel.sids.map(id=>sentOf(st,id)).filter(Boolean);
   const id=keyOf(sel.clean).toLowerCase(),saved=!!S.words[id],exact=tr.mode==='exact',help=R.showSent;
-  const wbw=sel.words.slice(0,16).map(w=>{const g=gloss(st,w.k);const m=g?String(g[lang]||g.es).split(';')[0].trim():'—';return `<span><b lang="nl">${esc(w.f)}</b> ${esc(m)}</span>`}).join('')+(sel.words.length>16?'<span>…</span>':'');
+  const short=m=>{const t=m.replace(/\s*\([^)]*\)/g,'').replace(/\s*«[^»]*»/g,'').trim();return t||m.replace(/[()]/g,'').trim()};   // «su (de él)» → «su»
+  const wbw=sel.words.map(w=>{const g=gloss(st,w.k);const m=g?short(String(g[lang]||g.es).split(';')[0].trim()):'—';return `<span class="gw"><b lang="nl">${esc(w.f)}</b><small lang="${lang}">${esc(m)}</small></span>`}).join('');
   const prow=c=>`<button class="prow" data-act="pickchunk" data-s="${esc(c.sid)}" data-a="${c.a}" data-b="${c.b}"><b lang="nl">${esc(c.nl)}</b><span lang="${lang}">${esc(c[lang]||c.es)}</span></button>`;
   const notes=sents.map(x=>x.note).filter(Boolean);
   cardHost(`<div class="inl-top"><p class="inl-nl" lang="nl">${esc(sel.clean)}</p><button class="icon-btn" data-act="shclose" aria-label="Cerrar">${I.x}</button></div>
