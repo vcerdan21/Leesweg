@@ -138,7 +138,7 @@ function entryFromKey(st,k){const s=findCtx(st,k.form);return {id:k.nl.toLowerCa
 function markSaved(id,on=true){document.querySelectorAll('.tw').forEach(b=>{if(b.dataset.id===id)b.classList.toggle('saved',on)})}
 
 /* ===== Vistas ===== */
-const app=document.getElementById('app'),sheetEl=document.getElementById('sheet');
+const app=document.getElementById('app');
 let view='home',tab='read',lvlFilter='all',wFilter='all',query='',openWord=null,R=null,Q=null,RES=null,modal=null;
 
 /* ===== Sin conexión: copia de la app en el móvil (sw.js) ===== */
@@ -285,8 +285,7 @@ function openSheet(btn,force){if(!force&&R.sel&&btn.classList.contains('on')){cl
   const same=[...document.querySelectorAll(`.tw`)].filter(b=>b.dataset.s===btn.dataset.s&&b.dataset.k===btn.dataset.k);
   R.sel={kind:'word',k:btn.dataset.k,s:btn.dataset.s,f:btn.textContent,n:same.indexOf(btn)};
   same.forEach((b,i)=>b.dataset.n=i);btn.classList.add('on');R.showSent=false;renderSheet();
-  requestAnimationFrame(()=>{const h=sheetEl.firstElementChild?sheetEl.firstElementChild.offsetHeight:0,r=btn.getBoundingClientRect();
-    if(r.bottom>innerHeight-h-12)window.scrollBy({top:r.bottom-(innerHeight-h)+40,behavior:'smooth'});else if(r.top<70)window.scrollBy({top:r.top-90,behavior:'smooth'})})}
+  revealCard()}
 function renderSheet(){if(R.sel&&R.sel.kind==='range')return renderRangeSheet();renderWordSheet()}
 function renderWordSheet(){const st=R.st,sel=R.sel,lang=L();const g=gloss(st,sel.k);const isKey=st.keyForms.has(sel.k);
   const sent=sel.s==='t'?{nl:st.title,es:st.es||'',en:st.en||'',note:''}:getSent(st,sel.s);const id=idFor(st,sel.k),saved=!!S.words[id];
@@ -294,24 +293,26 @@ function renderWordSheet(){const st=R.st,sel=R.sel,lang=L();const g=gloss(st,sel
   const baseMean=g&&g.l?(lang==='es'?(g.les||g.es):(g.len||g.en)):'';
   const am=g&&g.l?g.l.match(/^(de|het) (.+)$/i):null;const artOnly=am&&keyOf(am[2])===sel.k&&!g.les?am[1].toLowerCase():'';
   const hl=sent?String(sent.nl).replace(new RegExp('(^|[^A-Za-zÀ-ÖØ-öø-ÿ’\'])('+escRe(sel.f)+')(?=$|[^A-Za-zÀ-ÖØ-öø-ÿ’\'])'),'$1\u0001$2\u0002'):'';
-  sheetEl.hidden=false;
-  sheetEl.innerHTML=`<div class="wrap" style="padding:0"><div class="sheet-in" role="dialog" aria-label="Traducción de ${esc(sel.f)}">
-    <div class="grab"></div>
-    <div class="sh-head"><div class="sh-word"><b lang="nl">${artOnly?`<span class="art art-${artOnly}">${artOnly}</span> `:''}${esc(sel.f)}</b></div>
+  const info=[g&&g.l&&!artOnly?`<span>Forma base: <b lang="nl">${fmtNl(g.l)}</b> = ${esc(baseMean)}</span>`:'',g&&g.pl&&keyOf(g.pl)!==sel.k?`<span>Plural: <b lang="nl">${esc(g.pl)}</b></span>`:''].filter(Boolean).join('');
+  cardHost(`<div class="inl-top"><p class="inl-nl word" lang="nl">${artOnly?`<span class="art art-${artOnly}">${artOnly}</span> `:''}${esc(sel.f)}</p>${isKey?'<span class="badge-key">Palabra clave</span>':''}
       <button class="icon-btn" data-act="shclose" aria-label="Cerrar">${I.x}</button></div>
-    ${isKey?'<span class="badge-key">Palabra clave de este texto</span>':''}
-    <div class="sh-mean" lang="${lang}">${means.length?means.map(m=>`<span>${esc(m)}</span>`).join(''):'<span class="muted">No tengo esta palabra en el diccionario. Mira la traducción de la frase.</span>'}</div>
-    ${g&&g.l&&!artOnly?`<div class="base"><span class="muted">Forma base</span> · <b lang="nl">${fmtNl(g.l)}</b> = ${esc(baseMean)}</div>`:''}
-    ${g&&g.pl&&keyOf(g.pl)!==sel.k?`<div class="base"><span class="muted">Plural</span> · <b lang="nl">${esc(g.pl)}</b></div>`:''}
-    <div class="sh-acts"><button class="btn ${saved?'saved':'primary'}" data-act="save" aria-pressed="${saved}" ${!g?'disabled':''}>${saved?I.check+'Guardada':I.plus+'Guardar'}</button>
-      <button class="btn ghost" data-act="shsent" aria-expanded="${R.showSent}">${I.lang}${R.showSent?'Ocultar frase':'Traducir frase'}</button></div>
-    ${R.showSent&&sent?`<div class="sh-sent"><div class="sh-sent-row"><div><p class="nlq" lang="nl">${esc(hl).replace('\u0001','<mark>').replace('\u0002','</mark>')}</p>
-      <p class="trq" lang="${lang}">${esc(sent[lang]||sent.es)}</p></div></div>
-      ${sent.note?`<p class="tip">${esc(sent.note)}</p>`:''}</div>`:''}
-  </div></div>`;
-  const main=document.getElementById('reader');if(main)main.style.paddingBottom=(sheetEl.firstElementChild.offsetHeight+30)+'px'}
-function closeSheet(silent){if(!sheetEl.hidden){sheetEl.hidden=true;sheetEl.innerHTML=''}
-  if(R&&!silent){R.sel=null;paintRange(null);document.querySelectorAll('.tw.on').forEach(b=>b.classList.remove('on'));const main=document.getElementById('reader');if(main)main.style.paddingBottom=''}}
+    ${means.length?`<p class="inl-tr" lang="${lang}">${esc(means[0])}</p>${means.length>1?`<p class="inl-alt" lang="${lang}">${means.slice(1).map(esc).join(' · ')}</p>`:''}`:'<p class="inl-tr none">No tengo esta palabra en el diccionario: mira la frase.</p>'}
+    ${info?`<div class="inl-info">${info}</div>`:''}
+    <div class="inl-acts"><button class="btn sm ${saved?'saved':'primary'}" data-act="save" aria-pressed="${saved}" ${!g?'disabled':''}>${saved?I.check+'Guardada':I.plus+'Guardar'}</button>
+      <button class="btn sm ghost" data-act="shsent" aria-expanded="${R.showSent}">${R.showSent?'Ocultar frase':'Ver la frase'}${I.down}</button></div>
+    ${R.showSent&&sent?`<div class="inl-help"><p class="nlq" lang="nl">${esc(hl).replace('\u0001','<mark>').replace('\u0002','</mark>')}</p>
+      <p class="trq" lang="${lang}">${esc(sent[lang]||sent.es)}</p>${sent.note?`<p class="tip">${esc(sent.note)}</p>`:''}</div>`:''}`,'Traducción de '+sel.f)}
+/* La traducción sale en una tarjeta dentro del texto, justo debajo de la línea donde has tocado */
+function cardHost(html,label){const old=document.getElementById('inl');if(old)old.remove();
+  const src=R.sel.kind==='range'?document.getElementById(R.sel.cid):findTw();if(!src)return null;
+  const anchor=src.closest('p.nl,.stmt,h1')||src;const el=document.createElement('div');
+  el.id='inl';el.className='inl';el.setAttribute('role','region');el.setAttribute('aria-label',label);el.innerHTML=html;anchor.insertAdjacentElement('afterend',el);
+  const w=R.sel.kind==='range'?(document.querySelector('.tw.sel')||src):src;const r=w.getBoundingClientRect(),c=el.getBoundingClientRect();   // el pico apunta a la palabra
+  el.style.setProperty('--nx',Math.max(18,Math.min(c.width-36,r.left+r.width/2-c.left-9))+'px');return el}
+function revealCard(){requestAnimationFrame(()=>{const el=document.getElementById('inl');if(!el)return;const r=el.getBoundingClientRect();
+  if(r.bottom>innerHeight-12)window.scrollBy({top:Math.min(r.bottom-innerHeight+20,r.top-80),behavior:'smooth'})})}
+function closeSheet(silent){const el=document.getElementById('inl');if(el)el.remove();
+  if(R&&!silent){R.sel=null;paintRange(null);document.querySelectorAll('.tw.on').forEach(b=>b.classList.remove('on'))}}
 
 function finishStory(){const st=R.st,rec=S.stories[st.id]||(S.stories[st.id]={});const first=!rec.done;
   const ok=st.q.filter((q,i)=>R.ans[i]===q.ok).length;const xp=(first?10:4)+ok*2;
@@ -350,7 +351,7 @@ document.addEventListener('mousemove',e=>{if(!drag||drag.type!=='mouse')return;
   if(drag.mode==='pending'){if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)>6)enterSel();else return}dragMove(e.clientX,e.clientY)});
 document.addEventListener('mouseup',()=>{if(drag&&drag.type==='mouse')dragEnd()});
 document.addEventListener('contextmenu',e=>{if(view==='reader'&&contOf(e.target))e.preventDefault()});
-document.addEventListener('click',e=>{if(Date.now()<suppressUntil&&!(e.target.closest&&e.target.closest('.sheet'))){suppressUntil=0;e.stopPropagation();e.preventDefault()}},true);
+document.addEventListener('click',e=>{if(Date.now()<suppressUntil&&!(e.target.closest&&e.target.closest('.inl'))){suppressUntil=0;e.stopPropagation();e.preventDefault()}},true);
 
 const cleanFrag=t=>String(t).replace(/^[^A-Za-zÀ-ÖØ-öø-ÿ’']+|[^A-Za-zÀ-ÖØ-öø-ÿ]+$/g,'').replace(/\s+/g,' ').trim();
 const loose=t=>strip(nrm(t)).replace(/[^a-z0-9' ]/g,'').replace(/\s+/g,' ').trim();
@@ -364,8 +365,7 @@ function openRange(c,a,b,fixed){const ws=wordsIn(c).slice(a,b+1);const rg=docume
     all.forEach((w,i)=>{const t0=+w.dataset.ti,t1=t0+(+w.dataset.tn||1)-1;if(sel.tr.need.some(n=>n.s===w.dataset.s&&t1>=n.a&&t0<=n.b)){na=Math.min(na,i);nb=Math.max(nb,i)}});
     if(na!==a||nb!==b)return openRange(c,na,nb,true)}
   R.sel=sel;R.showSent=sel.tr.mode!=='exact';paintRange(c,a,b);renderSheet();
-  requestAnimationFrame(()=>{const h=sheetEl.firstElementChild?sheetEl.firstElementChild.offsetHeight:0,r=ws[ws.length-1].getBoundingClientRect();
-    if(r.bottom>innerHeight-h-12)window.scrollBy({top:r.bottom-(innerHeight-h)+40,behavior:'smooth'})})}
+  revealCard()}
 function chunksOf(st,sid){st.chs=st.chs||{};if(sid in st.chs)return st.chs[sid];
   const idx=st.sents.findIndex(x=>x.id===sid);const line=st.ch&&idx>=0?st.ch[idx]:null;if(!line)return st.chs[sid]=null;
   let t=0;return st.chs[sid]=line.split(' | ').map(c=>{const [nl,es,en]=c.split('=');const n=(nl.match(WRE)||[]).length;const o={sid,a:t,b:t+n-1,nl:nl.trim(),es:(es||'').trim(),en:(en||'').trim()};t+=n;return o})}
@@ -387,21 +387,15 @@ function renderRangeSheet(){const st=R.st,sel=R.sel,lang=L(),tr=sel.tr;const sen
   const wbw=sel.words.slice(0,16).map(w=>{const g=gloss(st,w.k);const m=g?String(g[lang]||g.es).split(';')[0].trim():'—';return `<span><b lang="nl">${esc(w.f)}</b> ${esc(m)}</span>`}).join('')+(sel.words.length>16?'<span>…</span>':'');
   const prow=c=>`<button class="prow" data-act="pickchunk" data-s="${esc(c.sid)}" data-a="${c.a}" data-b="${c.b}"><b lang="nl">${esc(c.nl)}</b><span lang="${lang}">${esc(c[lang]||c.es)}</span></button>`;
   const notes=sents.map(x=>x.note).filter(Boolean);
-  sheetEl.hidden=false;
-  sheetEl.innerHTML=`<div class="wrap" style="padding:0"><div class="sheet-in" role="dialog" aria-label="Traducción de la selección">
-    <div class="grab"></div>
-    <div class="sh-pair"><button class="icon-btn sh-x" data-act="shclose" aria-label="Cerrar">${I.x}</button>
-      <p class="sh-nl" lang="nl">${esc(sel.clean)}</p>
-      ${exact?`<p class="sh-tr" lang="${lang}">${esc(tr[lang]||tr.es)}</p>`:`<p class="sh-tr none">No tengo la traducción exacta de este trozo: mira la frase completa y las palabras aquí abajo.</p>`}</div>
-    <div class="sh-acts"><button class="btn ${saved?'saved':'primary'}" data-act="save" aria-pressed="${saved}" ${!exact&&!saved?'disabled':''}>${saved?I.check+'Guardada':I.plus+'Guardar'}</button>
-      <button class="btn ghost" data-act="shsent" aria-expanded="${help}">${help?'Ocultar ayuda':'Palabra por palabra'}${I.down}</button></div>
-    ${help?`<div class="sh-help">
+  cardHost(`<div class="inl-top"><p class="inl-nl" lang="nl">${esc(sel.clean)}</p><button class="icon-btn" data-act="shclose" aria-label="Cerrar">${I.x}</button></div>
+    ${exact?`<p class="inl-tr" lang="${lang}">${esc(tr[lang]||tr.es)}</p>`:`<p class="inl-tr none">No tengo la traducción exacta de este trozo: mira la frase y las palabras aquí abajo.</p>`}
+    <div class="inl-acts"><button class="btn sm ${saved?'saved':'primary'}" data-act="save" aria-pressed="${saved}" ${!exact&&!saved?'disabled':''}>${saved?I.check+'Guardada':I.plus+'Guardar'}</button>
+      <button class="btn sm ghost" data-act="shsent" aria-expanded="${help}">${help?'Ocultar':'Ver palabras'}${I.down}</button></div>
+    ${help?`<div class="inl-help">
       ${tr.parts&&tr.parts.length>1?`<div class="parts"><span class="note">Por partes</span>${tr.parts.map(prow).join('')}</div>`:''}
       <div class="wbw-wrap"><span class="note">Palabra por palabra</span><div class="wbw">${wbw}</div></div>
       ${sel.partial||!exact?sents.map(x=>`<div class="full"><span class="note">Frase completa</span><p class="nlq" lang="nl">${sents.length===1?markForm(x.nl,sel.clean):esc(x.nl)}</p><p class="trq" lang="${lang}">${esc(x[lang]||x.es)}</p></div>`).join(''):''}
-      ${notes.map(n=>`<p class="tip">${esc(n)}</p>`).join('')}</div>`:''}
-  </div></div>`;
-  const main=document.getElementById('reader');if(main)main.style.paddingBottom=(sheetEl.firstElementChild.offsetHeight+30)+'px'}
+      ${notes.map(n=>`<p class="tip">${esc(n)}</p>`).join('')}</div>`:''}`,'Traducción de la selección')}
 function pickChunk(sid,a,b){const ws=[...document.querySelectorAll('.tw')].filter(w=>w.dataset.s===sid&&+w.dataset.ti>=a&&+w.dataset.ti<=b);if(!ws.length)return;
   const c=contOf(ws[0]),all=wordsIn(c);openRange(c,all.indexOf(ws[0]),all.indexOf(ws[ws.length-1]))}
 function unsave(id){if(!removeWord(id))return;R.saved=R.saved.filter(x=>x!==id);save();markSaved(id,false);renderSheet();paintKeys();toast('Quitada de tu repaso.')}
@@ -517,7 +511,7 @@ function dialog(title,text,yes,yesLabel,danger){modal=()=>`<div class="overlay" 
 /* ===== Eventos ===== */
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('[data-act]');
-  if(view==='reader'&&R&&R.sel&&!ev.target.closest('.sheet')&&(!b||!['w','lang'].includes(b.dataset.act)))closeSheet();
+  if(view==='reader'&&R&&R.sel&&!ev.target.closest('.inl')&&(!b||!['w','lang'].includes(b.dataset.act)))closeSheet();
   if(!b)return;const a=b.dataset.act,v=b.dataset.v;
   if(a==='close'){if(b.classList.contains('overlay')&&ev.target!==b)return;modal=null;render();return}
   switch(a){
@@ -545,7 +539,7 @@ document.addEventListener('click',ev=>{
     case 'shclose':closeSheet();break;
     case 'tipok':S.tipSel=true;save();{const h=document.querySelector('.hintcard');if(h)h.remove()}break;
     case 'pickchunk':pickChunk(b.dataset.s,+b.dataset.a,+b.dataset.b);break;
-    case 'shsent':R.showSent=!R.showSent;renderSheet();break;
+    case 'shsent':R.showSent=!R.showSent;renderSheet();if(R.showSent)revealCard();break;
     case 'save':if(R.sel.kind==='range'){saveRange();break}{const st=R.st,sent=R.sel.s==='t'?{nl:st.title,es:st.es,en:st.en}:getSent(st,R.sel.s);const o=entryFromTap(st,R.sel.k,R.sel.f,sent);
       if(S.words[o.id]){unsave(o.id);break}
       if(addWord(o)){R.saved.push(o.id);save();markSaved(o.id);renderSheet();paintKeys();toast(`«${o.nl}» guardada: la repasarás en Palabras.`)}break}
